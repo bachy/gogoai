@@ -1,0 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { parseSgf } from '../server/game.js';
+import { KataGo, buildQuery } from '../server/katago.js';
+const [model, visits, cfg] = [process.argv[2], +process.argv[3], process.argv[4] ?? 'katago/analysis.cfg'];
+const g = parseSgf(readFileSync('test/fixtures/93442676.sgf', 'utf8'), '93442676', 'bhbh');
+const k = new KataGo('katago', model, cfg);
+const t0 = Date.now(); await k.ready; const t1 = Date.now();
+const turns = Array.from({ length: 60 }, (_, i) => i + 100);
+let n = 0;
+const res = await k.run(buildQuery(g, { maxVisits: visits, analyzeTurns: turns, includeOwnership: true }), () => n++);
+const dt = (Date.now() - t1) / 1000;
+console.log(`load ${(t1 - t0) / 1000}s · ${turns.length} tours × ${visits} visites en ${dt.toFixed(1)}s → ${(turns.length * visits / dt).toFixed(0)} visites/s · tour 120: lead ${res[20].rootInfo.scoreLead.toFixed(1)} best ${res[20].moveInfos[0].move}`);
+k.stop();

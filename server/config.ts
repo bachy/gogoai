@@ -1,0 +1,41 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+export const ROOT = resolve(import.meta.dirname, '..');
+
+const defaults = {
+  port: 8787,
+  ogsUser: 'bhbh',
+  ogsId: 2006163,
+  katago: {
+    bin: 'katago',
+    model: 'katago/b18.bin.gz',
+    config: 'katago/analysis.cfg',
+    fullVisits: 100,   // analyse de fond, par tour
+    pointVisits: 500,  // analyse ponctuelle
+  },
+  claude: {
+    bin: 'claude',
+    model: 'opus',
+  },
+  minMoves: 30,        // parties trop courtes ignorées
+};
+export type Config = typeof defaults;
+
+function merge<T>(a: T, b: any): T {
+  if (!b || typeof b !== 'object') return a;
+  const out: any = Array.isArray(a) ? [...(a as any)] : { ...a };
+  for (const k of Object.keys(b)) out[k] = typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge((a as any)[k] ?? {}, b[k]) : b[k];
+  return out;
+}
+
+export function loadConfig(): Config {
+  let c = defaults;
+  for (const f of ['config.json', 'config.local.json']) {
+    const p = resolve(ROOT, f);
+    if (existsSync(p)) c = merge(c, JSON.parse(readFileSync(p, 'utf8')));
+  }
+  c.katago.model = resolve(ROOT, c.katago.model);
+  c.katago.config = resolve(ROOT, c.katago.config);
+  return c;
+}

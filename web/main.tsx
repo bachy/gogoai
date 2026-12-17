@@ -1,0 +1,311 @@
+import { render } from 'preact';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { BoundedGoban, type Marker } from '@sabaki/shudan';
+import '@sabaki/shudan/css/goban.css';
+import './style.css';
+import type { ChatItem, ClientMsg, GameItem, ServerMsg, ViewState } from '../shared/protocol.js';
+
+// ---------- connexion ----------
+type Listener = (m: ServerMsg) => void;
+let ws: WebSocket | null = null;
+const listeners = new Set<Listener>();
+let queue: ClientMsg[] = [];
+function connect(onState: (up: boolean) => void) {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { onState(true); send({ type: 'hello' }); queue.forEach(send); queue = []; };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); listeners.forEach((l) => l(m)); };
+  ws.onclose = () => { onState(false); setTimeout(() => connect(onState), 1000); };
+}
+function send(m: ClientMsg) {
+  if (ws?.readyState === 1) ws.send(JSON.stringify(m)); else queue.push(m);
+}
+
+// ---------- rendu léger du texte de Claude ----------
+function renderText(t: string) {
+  const esc = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const html = esc
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\n/g, '<br>');
+  return <span dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+// ---------- application ----------
+function App() {
+  const [up, setUp] = useState(false);
+  const [view, setView] = useState<ViewState | null>(null);
+  const [chat, setChat] = useState<ChatItem[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatus] = useState<{ text: string; level?: string } | null>(null);
+  const [games, setGames] = useState<GameItem[] | null>(null);
+  const [panel, setPanel] = useState(false);
+
+  useEffect(() => {
+    const l: Listener = (m) => {
+      switch (m.type) {
+        case 'view': setView(m.view); break;
+        case 'games': setGames(m.games); break;
+        case 'chat-history': setChat(m.items); break;
+        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text }]); break;
+        case 'chat-start': setChat((c) => [...c, { role: 'assistant', text: '' }]); break;
+        case 'chat-delta': setChat((c) => {
+          const last = c[c.length - 1];
+          if (last?.role !== 'assistant') return [...c, { role: 'assistant', text: m.text }];
+          return [...c.slice(0, -1), { ...last, text: last.text + m.text }];
+        }); break;
+        case 'chat-tool': setChat((c) => [...c, { role: 'tool', text: `${m.name} ${m.summary}` }]); break;
+        case 'chat-end': if (m.error) setChat((c) => [...c, { role: 'tool', text: `⚠ ${m.error}` }]); break;
+        case 'busy': setBusy(m.busy); break;
+        case 'status': setStatus(m.text ? { text: m.text, level: m.level } : null); break;
+      }
+    };
+    listeners.add(l);
+    connect(setUp);
+    return () => { listeners.delete(l); };
+  }, []);
+
+  // clavier : ← → pour naviguer, hors zone de saisie
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (!view || (e.target as HTMLElement).closest('textarea, input')) return;
+      const n = view.n;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); view.variation ? send({ type: 'undo' }) : send({ type: 'goto', n: n - (e.shiftKey ? 10 : 1) }); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); send({ type: 'goto', n: n + (e.shiftKey ? 10 : 1) }); }
+      if (e.key === 'Home') send({ type: 'goto', n: 0 });
+      if (e.key === 'End') send({ type: 'goto', n: view.game.total });
+      if (e.key === 'Escape') send({ type: 'back-to-game' });
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [view]);
+
+  const openPanel = () => { setPanel(!panel); if (!games) send({ type: 'list-games' }); };
+
+  return (
+    <div class="app">
+      <section class="left">
+        <header>
+          <b>gogoai</b>
+          <span class={'dot ' + (up ? 'on' : 'off')} title={up ? 'connecté' : 'déconnecté'} />
+          <span class="grow" />
+          <button onClick={openPanel}>{panel ? 'Fermer' : 'Parties'}</button>
+          <button title="Nouvelle conversation pour cette partie" onClick={() => confirm('Effacer la conversation de cette partie ?') && send({ type: 'new-chat' })}>Nouveau chat</button>
+        </header>
+        {panel && <GamesPanel games={games} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setPanel(false); }} onRefresh={() => { setGames(null); send({ type: 'list-games' }); }} />}
+        <Chat items={chat} busy={busy} />
+        {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
+        <Composer busy={busy} hasGame={!!view} />
+      </section>
+      <section class="right">
+        {view ? <BoardArea view={view} /> : <Empty onOpen={openPanel} />}
+      </section>
+    </div>
+  );
+}
+
+function Empty({ onOpen }: { onOpen: () => void }) {
+  return <div class="empty"><p>Aucune partie ouverte.</p><button onClick={onOpen}>Choisir une partie OGS</button><p class="hint">ou demande au coach : « ouvre ma dernière partie »</p></div>;
+}
+
+function GamesPanel({ games, view, onOpen, onRefresh }: { games: GameItem[] | null; view: ViewState | null; onOpen: (id: string) => void; onRefresh: () => void }) {
+  const [id, setId] = useState('');
+  return (
+    <div class="games">
+      {view && view.moments.length > 0 && (
+        <div class="moments">
+          <div class="title">Moments clés</div>
+          {view.moments.map((m) => (
+            <button class="moment" onClick={() => send({ type: 'goto', n: Math.max(0, m.n - 1) })}>
+              {m.label} <span class="loss">-{Math.round(m.loss)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div class="title">Parties OGS <button class="link" onClick={onRefresh}>↻</button></div>
+      {!games && <div class="hint">chargement…</div>}
+      <div class="list">
+        {games?.map((g) => {
+          const opp = g.userColor === 'B' ? g.white : g.black;
+          return (
+            <button class={'game' + (view?.game.id === g.id ? ' current' : '')} onClick={() => onOpen(g.id)}>
+              <span class={'res ' + (g.userWon ? 'won' : g.userWon === false ? 'lost' : '')}>{g.userWon ? 'G' : g.userWon === false ? 'P' : '·'}</span>
+              <span class="opp">{opp}</span>
+              <span class="col">{g.userColor === 'B' ? '●' : g.userColor === 'W' ? '○' : ''}</span>
+              <span class="r">{g.result}</span>
+              <span class="d">{g.ended.slice(5, 10).split('-').reverse().join('/')}</span>
+            </button>
+          );
+        })}
+      </div>
+      <form class="byid" onSubmit={(e) => { e.preventDefault(); if (id.trim()) onOpen(id.trim().replace(/\D+/g, '')); }}>
+        <input placeholder="id ou lien OGS" value={id} onInput={(e) => setId((e.target as HTMLInputElement).value)} />
+        <button>Ouvrir</button>
+      </form>
+    </div>
+  );
+}
+
+function Chat({ items, busy }: { items: ChatItem[]; busy: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items, busy]);
+  return (
+    <div class="chat" ref={ref} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+      {items.length === 0 && <div class="hint center">Pose une question au coach. Exemple : « fais-moi la revue de cette partie ».</div>}
+      {items.map((it) =>
+        it.role === 'tool'
+          ? <div class="msg tool">{it.text}</div>
+          : <div class={'msg ' + it.role}>{renderText(it.text)}</div>)}
+      {busy && <div class="msg typing">…</div>}
+    </div>
+  );
+}
+
+function Composer({ busy, hasGame }: { busy: boolean; hasGame: boolean }) {
+  const [text, setText] = useState('');
+  const submit = () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    send({ type: 'chat', text: t });
+    setText('');
+  };
+  return (
+    <div class="composer">
+      <textarea
+        value={text}
+        placeholder={hasGame ? 'Message au coach (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)' : 'Message au coach…'}
+        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
+        rows={3}
+      />
+      {busy ? <button class="stop" onClick={() => send({ type: 'stop' })}>Stop</button> : <button onClick={submit} disabled={!text.trim()}>Envoyer</button>}
+    </div>
+  );
+}
+
+function BoardArea({ view }: { view: ViewState }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 600, h: 600 });
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const N = view.game.size;
+  const markerMap = useMemo(() => {
+    const m: (Marker | null)[][] = Array.from({ length: N }, () => Array(N).fill(null));
+    if (view.lastMove) m[view.lastMove[1]][view.lastMove[0]] = { type: 'point' };
+    for (const k of view.markers) m[k.v[1]][k.v[0]] = { type: k.type, label: k.label ?? null };
+    return m;
+  }, [view]);
+  const selected = view.selected ? [view.selected] : [];
+  const g = view.game;
+  const userName = g.userColor === 'B' ? g.black : g.userColor === 'W' ? g.white : null;
+
+  return (
+    <div class="board-area">
+      <div class="info">
+        <span><span class="stone b" />{g.black}</span>
+        <span><span class="stone w" />{g.white}</span>
+        <span class="muted">{g.result} · komi {g.komi}</span>
+        <span class="grow" />
+        <span>coup <b>{view.n}</b>/{g.total}{view.variation ? ` + ${view.variation.moves.length} (${view.variation.owner === 'user' ? 'essai' : 'variante coach'})` : ''}</span>
+        <span>trait <span class={'stone ' + (view.toPlay === 'B' ? 'b' : 'w')} /></span>
+        <span class="muted">prisonniers ●{view.captures.B} ○{view.captures.W}</span>
+        {view.analysisProgress < 1 && <span class="muted">analyse {Math.round(view.analysisProgress * 100)} %</span>}
+      </div>
+      <div class={'goban-box' + (view.essai ? ' essai' : '')} ref={box}>
+        <BoundedGoban
+          maxWidth={size.w}
+          maxHeight={size.h}
+          showCoordinates
+          signMap={view.signMap}
+          markerMap={markerMap}
+          selectedVertices={selected}
+          fuzzyStonePlacement={false}
+          animateStonePlacement={false}
+          onVertexClick={(_e, v) => send({ type: 'click', v })}
+        />
+      </div>
+      <div class="nav">
+        <button title="Début (Origine)" onClick={() => send({ type: 'goto', n: 0 })}>⏮</button>
+        <button title="-10 (Maj+←)" onClick={() => send({ type: 'goto', n: view.n - 10 })}>«</button>
+        <button title="Précédent (←)" onClick={() => send({ type: 'goto', n: view.n - 1 })}>◀</button>
+        <MoveInput n={view.n} total={g.total} />
+        <button title="Suivant (→)" onClick={() => send({ type: 'goto', n: view.n + 1 })}>▶</button>
+        <button title="+10 (Maj+→)" onClick={() => send({ type: 'goto', n: view.n + 10 })}>»</button>
+        <button title="Fin" onClick={() => send({ type: 'goto', n: g.total })}>⏭</button>
+        <span class="sep" />
+        <label class={'toggle' + (view.essai ? ' on' : '')} title="Mode essai : un clic pose une pierre (sinon un clic montre un point au coach)">
+          <input type="checkbox" checked={view.essai} onChange={(e) => send({ type: 'essai', on: (e.target as HTMLInputElement).checked })} /> Essai
+        </label>
+        {view.variation && <button onClick={() => send({ type: 'undo' })}>Annuler un coup</button>}
+        {view.variation && <button onClick={() => send({ type: 'back-to-game' })}>Retour à la partie</button>}
+        {view.markCount > 0 && <button onClick={() => send({ type: 'clear-marks' })}>Effacer les marques</button>}
+      </div>
+      <LeadCurve curve={view.curve} n={view.n} who={userName ?? 'Noir'} moments={view.moments} />
+    </div>
+  );
+}
+
+function MoveInput({ n, total }: { n: number; total: number }) {
+  const [v, setV] = useState(String(n));
+  useEffect(() => setV(String(n)), [n]);
+  return (
+    <input class="move-input" value={v} onInput={(e) => setV((e.target as HTMLInputElement).value)}
+      onKeyDown={(e) => { if (e.key === 'Enter') send({ type: 'goto', n: Math.max(0, Math.min(total, parseInt(v, 10) || 0)) }); }} />
+  );
+}
+
+function LeadCurve({ curve, n, who, moments }: { curve: (number | null)[]; n: number; who: string; moments: ViewState['moments'] }) {
+  const W = 1000, H = 90;
+  const [hover, setHover] = useState<number | null>(null);
+  if (!curve.length) return <div class="curve empty-curve">courbe d'avance : analyse en attente…</div>;
+  const vals = curve.filter((x): x is number => x !== null);
+  const maxAbs = Math.max(10, ...vals.map(Math.abs));
+  const x = (i: number) => (i / Math.max(1, curve.length - 1)) * W;
+  const y = (v: number) => H / 2 - (v / maxAbs) * (H / 2 - 4);
+  let d = '';
+  let first = -1, lastI = -1;
+  curve.forEach((v, i) => {
+    if (v === null) return;
+    if (first < 0) first = i;
+    lastI = i;
+    d += `${d ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+  });
+  const area = d ? `${d}L${x(lastI)},${H / 2}L${x(first)},${H / 2}Z` : '';
+  const pick = (e: MouseEvent) => {
+    const r = (e.currentTarget as SVGElement).getBoundingClientRect();
+    return Math.round(((e.clientX - r.left) / r.width) * (curve.length - 1));
+  };
+  const hv = hover !== null ? curve[hover] : null;
+  return (
+    <div class="curve">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
+        onClick={(e) => send({ type: 'goto', n: pick(e) })}
+        onMouseMove={(e) => setHover(pick(e))} onMouseLeave={() => setHover(null)}>
+        <defs>
+          <clipPath id="above"><rect x="0" y="0" width={W} height={H / 2} /></clipPath>
+          <clipPath id="below"><rect x="0" y={H / 2} width={W} height={H / 2} /></clipPath>
+        </defs>
+        <path d={area} class="area-pos" clip-path="url(#above)" />
+        <path d={area} class="area-neg" clip-path="url(#below)" />
+        <line x1="0" x2={W} y1={H / 2} y2={H / 2} class="axis" />
+        {moments.map((m) => <line x1={x(m.n)} x2={x(m.n)} y1="0" y2={H} class="moment-line" />)}
+        <path d={d} class="line" />
+        <line x1={x(n)} x2={x(n)} y1="0" y2={H} class="cursor" />
+        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} class="hover" />}
+      </svg>
+      <div class="curve-label">
+        {hover !== null ? `coup ${hover} · ${who} ${hv === null ? '?' : (hv > 0 ? '+' : '') + hv}` : `avance de ${who} (au-dessus : devant)`}
+      </div>
+    </div>
+  );
+}
+
+render(<App />, document.getElementById('app')!);

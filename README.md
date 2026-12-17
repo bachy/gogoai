@@ -1,0 +1,97 @@
+# gogoai
+
+Revue de parties de go en local : **chat avec Claude à gauche, goban à droite**.
+Claude commente, pose des marques, joue des variantes et vérifie tout avec **KataGo en local**.
+L'IA passe par Claude Code (abonnement), sans clé API.
+
+## Lancer
+
+```bash
+bin/gogoai              # serveur + fenêtre Chromium (fermer la fenêtre arrête le serveur)
+```
+
+Raccourci dans le menu : `scripts/install-desktop.sh`.
+
+## Installation
+
+Prérequis : Node 20+, `katago` (≥ 1.13, backend CUDA ou OpenCL), Chromium, Claude Code connecté à un abonnement.
+
+```bash
+npm install
+# réseau KataGo (b18 recommandé : https://katagotraining.org/networks/)
+ln -s /chemin/vers/kata1-b18c384nbt-….bin.gz katago/b18.bin.gz
+```
+
+Joueur OGS et autres réglages : `config.local.json` (voir Configuration).
+
+Développement :
+
+```bash
+npm run dev                  # serveur (tsx watch, port 8787) + Vite (port 5173, proxy /ws)
+scripts/server.sh start|stop|restart   # serveur seul en arrière-plan (log : data/server.log)
+npm test                     # tests (coordonnées, SGF, règles, variantes, stats)
+npm run typecheck
+```
+
+## Utilisation
+
+- **Parties** : liste des dernières parties OGS de bhbh, ou ouverture par id/lien. L'analyse KataGo
+  de toute la partie démarre en fond (≈ 10 min pour 260 coups, en cache ensuite) ; la courbe d'avance
+  se remplit au fur et à mesure, les moments clés apparaissent à la fin.
+- **Navigation** : ← → (Maj : ±10), Origine/Fin, clic sur la courbe, numéro de coup.
+- **Clic sur le goban** : montre un point au coach (joint au message suivant).
+- **Essai** : un clic pose une pierre (variante personnelle) ; « Annuler un coup », « Retour à la partie », Échap.
+- Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · essai … · point montré …]`.
+- **Stop** interrompt la réponse ; la conversation reprend ensuite (`--resume`). Une conversation par partie.
+
+## Architecture
+
+```
+Navigateur (Preact + Shudan) ──WebSocket /ws──┐
+                                              ▼
+              server/main.ts (Node, 127.0.0.1:8787)
+               ├─ session.ts   partie, coup courant, variante, marques → vue poussée au navigateur
+               ├─ katago.ts    `katago analysis` (JSON lignes) ; analyse ponctuelle prioritaire :
+               │               elle interrompt l'analyse de fond, qui reprend ensuite
+               ├─ analysis.ts  analyse complète par paquets de 8 tours, cache data/analysis/
+               ├─ stats.ts     pertes, suivis, punitions ratées, points ignorés, moments clés
+               ├─ ogs.ts       liste des parties + SGF (cache data/sgf/)
+               ├─ tools.ts     outils du coach (réponses texte courtes)
+               ├─ mcp.ts       serveur MCP HTTP intégré (/mcp, jeton Bearer)
+               └─ claude.ts    `claude -p` stream-json, un processus par partie
+```
+
+Le processus `claude` est isolé de la configuration de l'utilisateur :
+`--setting-sources ''` (ni CLAUDE.md, ni hooks, ni plugins), `--tools ''` (aucun outil intégré),
+`--strict-mcp-config` + seulement `mcp__goban__*`, `--permission-mode dontAsk`, dossier de travail vide
+`data/claude-cwd/`. Prompt du coach : `coach.md`.
+
+## Configuration
+
+Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis `config.local.json` :
+
+| clé | défaut | rôle |
+|---|---|---|
+| `ogsUser` / `ogsId` | bhbh / 2006163 | joueur OGS |
+| `katago.model` | `katago/b18.bin.gz` | réseau (lien vers celui de KaTrain) |
+| `katago.fullVisits` | 100 | visites par tour, analyse de fond |
+| `katago.pointVisits` | 500 | visites, analyse ponctuelle (≈ 8 s) |
+| `claude.model` | opus | modèle du coach |
+
+## KataGo sur cette machine (mesuré le 18/12/2026)
+
+- GTX 1660 Ti Max-Q (6 Go, plafonnée à 35 W) : **le FP16 donne des NaN** → `useFP16 = false` dans
+  `katago/analysis.cfg`. OpenCL (binaire KaTrain) : échec `CL_OUT_OF_RESOURCES`.
+- Débit mesuré avec `b18` en FP32 : **≈ 65 visites/s** ; `b40` (zhizi, 824 Mo, dans `/usr/share/katago`) serait
+  environ 4 fois plus lent : non retenu (lien `katago/b40.bin.gz` disponible).
+- Seuils des stats (`THRESH` dans `server/stats.ts`) réglés sur les parties 93442676 et 93439583 : on retrouve
+  72-104 K5 ignoré, 110-146 F16 ignoré et 141-151 G9/H8 ignoré (attendus du plan : 84-104, 118-141, 143-151).
+  Tests dans `test/stats.test.ts`, analyses figées dans `test/fixtures/`. À 100 visites, KataGo rate parfois
+  un point un tour donné : une séquence tolère un tour manquant (`ignoreMaxGap`).
+
+## Scripts
+
+- `scripts/mcp-call.sh outil '{"arg":…}'` : appelle un outil MCP du serveur en marche.
+- `scripts/ws-chat.ts "message" [idPartie] [coup]` : envoie un message au coach et affiche le flux.
+- `scripts/moments.ts <id>` : stats et moments clés d'une partie de test analysée.
+- `scripts/analyze-fixtures.ts` : analyse les parties de test.

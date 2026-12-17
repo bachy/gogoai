@@ -1,0 +1,25 @@
+#!/bin/bash
+# Lance gogoai : serveur (KataGo + pont Claude) puis fenêtre Chromium sans barre d'adresse.
+# Fermer la fenêtre arrête le serveur.
+set -e
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+cd "$DIR"
+PORT=$(node -e "try{console.log(require('./config.json').port||8787)}catch{console.log(8787)}")
+URL="http://127.0.0.1:$PORT"
+
+# front à jour ?
+if [ ! -f dist/index.html ] || [ -n "$(find web shared -newer dist/index.html -type f 2>/dev/null | head -1)" ]; then
+  npx vite build >/dev/null
+fi
+
+STARTED=0
+if ! curl -s -o /dev/null "$URL"; then
+  scripts/server.sh start
+  STARTED=1
+  for _ in $(seq 1 50); do curl -s -o /dev/null "$URL" && break; sleep 0.2; done
+fi
+
+chromium --app="$URL" --user-data-dir="$DIR/data/chromium" --class=gogoai --start-maximized >/dev/null 2>&1 || true
+
+[ "$STARTED" = 1 ] && scripts/server.sh stop
+exit 0
