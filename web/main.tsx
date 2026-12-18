@@ -95,9 +95,10 @@ function App() {
         <Chat items={chat} busy={busy} />
         {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
         <Composer busy={busy} hasGame={!!view} />
+        {view && <Controls view={view} />}
       </section>
       <section class="right">
-        {view ? <BoardArea view={view} /> : <Empty onOpen={openPanel} />}
+        {view ? <Board view={view} /> : <Empty onOpen={openPanel} />}
       </section>
     </div>
   );
@@ -186,7 +187,7 @@ function Composer({ busy, hasGame }: { busy: boolean; hasGame: boolean }) {
   );
 }
 
-function BoardArea({ view }: { view: ViewState }) {
+function Board({ view }: { view: ViewState }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 600 });
   useLayoutEffect(() => {
@@ -204,33 +205,43 @@ function BoardArea({ view }: { view: ViewState }) {
     return m;
   }, [view]);
   const selected = view.selected ? [view.selected] : [];
-  const g = view.game;
-  const userName = g.userColor === 'B' ? g.black : g.userColor === 'W' ? g.white : null;
 
   return (
-    <div class="board-area">
+    <div class={'goban-box' + (view.essai ? ' essai' : '')} ref={box}>
+      <BoundedGoban
+        maxWidth={size.w}
+        maxHeight={size.h}
+        maxVertexSize={120}
+        showCoordinates
+        signMap={view.signMap}
+        markerMap={markerMap}
+        selectedVertices={selected}
+        fuzzyStonePlacement={false}
+        animateStonePlacement={false}
+        onVertexClick={(_e, v) => send({ type: 'click', v })}
+      />
+    </div>
+  );
+}
+
+/** Infos de partie, navigation et courbe : sous le chat. */
+function Controls({ view }: { view: ViewState }) {
+  const g = view.game;
+  const userName = g.userColor === 'B' ? g.black : g.userColor === 'W' ? g.white : null;
+  return (
+    <div class="controls">
       <div class="info">
         <span><span class="stone b" />{g.black}</span>
         <span><span class="stone w" />{g.white}</span>
         <span class="muted">{g.result} · komi {g.komi}</span>
         <span class="grow" />
+        <span class="muted">prisonniers ●{view.captures.B} ○{view.captures.W}</span>
+      </div>
+      <div class="info">
         <span>coup <b>{view.n}</b>/{g.total}{view.variation ? ` + ${view.variation.moves.length} (${view.variation.owner === 'user' ? 'essai' : 'variante coach'})` : ''}</span>
         <span>trait <span class={'stone ' + (view.toPlay === 'B' ? 'b' : 'w')} /></span>
-        <span class="muted">prisonniers ●{view.captures.B} ○{view.captures.W}</span>
+        <span class="grow" />
         {view.analysisProgress < 1 && <span class="muted">analyse {Math.round(view.analysisProgress * 100)} %</span>}
-      </div>
-      <div class={'goban-box' + (view.essai ? ' essai' : '')} ref={box}>
-        <BoundedGoban
-          maxWidth={size.w}
-          maxHeight={size.h}
-          showCoordinates
-          signMap={view.signMap}
-          markerMap={markerMap}
-          selectedVertices={selected}
-          fuzzyStonePlacement={false}
-          animateStonePlacement={false}
-          onVertexClick={(_e, v) => send({ type: 'click', v })}
-        />
       </div>
       <div class="nav">
         <button title="Début (Origine)" onClick={() => send({ type: 'goto', n: 0 })}>⏮</button>
@@ -244,10 +255,14 @@ function BoardArea({ view }: { view: ViewState }) {
         <label class={'toggle' + (view.essai ? ' on' : '')} title="Mode essai : un clic pose une pierre (sinon un clic montre un point au coach)">
           <input type="checkbox" checked={view.essai} onChange={(e) => send({ type: 'essai', on: (e.target as HTMLInputElement).checked })} /> Essai
         </label>
-        {view.variation && <button onClick={() => send({ type: 'undo' })}>Annuler un coup</button>}
-        {view.variation && <button onClick={() => send({ type: 'back-to-game' })}>Retour à la partie</button>}
-        {view.markCount > 0 && <button onClick={() => send({ type: 'clear-marks' })}>Effacer les marques</button>}
       </div>
+      {(view.variation || view.markCount > 0) && (
+        <div class="nav">
+          {view.variation && <button onClick={() => send({ type: 'undo' })}>Annuler un coup</button>}
+          {view.variation && <button onClick={() => send({ type: 'back-to-game' })}>Retour à la partie</button>}
+          {view.markCount > 0 && <button onClick={() => send({ type: 'clear-marks' })}>Effacer les marques</button>}
+        </div>
+      )}
       <LeadCurve curve={view.curve} n={view.n} who={userName ?? 'Noir'} moments={view.moments} />
     </div>
   );
