@@ -40,6 +40,7 @@ export class ClaudeBridge extends EventEmitter {
       '--allowedTools', 'mcp__goban__*',
       '--permission-mode', 'dontAsk',
       '--append-system-prompt-file', this.o.systemPromptFile,
+      '--system-prompt-snapshot', 'off',  // coach.md modifié = appliqué aussi aux conversations reprises
     ];
     if (this.sessionId) a.push('--resume', this.sessionId);
     return a;

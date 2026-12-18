@@ -136,7 +136,7 @@ export class Coach {
           const prog = Math.round(this.s.analysisProgress * 100);
           const ms = keyMoments(g, a, g.userColor);
           const head = prog < 100 ? `(analyse ${prog} %, résultats partiels)\n` : '';
-          return head + (ms.map(fmtMoment).join('\n') || 'aucune perte notable');
+          return head + (ms.map(fmtMoment).join('\n') || 'aucune perte notable') + (ms.length ? '\n(un seul moment à la fois : affiche-le avec aller_au_coup, parle uniquement de lui, puis attends bhbh)' : '');
         },
       },
       {
