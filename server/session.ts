@@ -85,6 +85,7 @@ export class Session extends EventEmitter {
       toPlay = other(toPlay);
     }
     base.moves.push(...added);
+    for (const m of added) if (m.v) this.markers.delete(m.v.join(',')); // le numéro de la variante prime sur une marque
     if (opts.numbered !== undefined) base.numbered = opts.numbered;
     this.variation = base;
     this.changed();

@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import WebSocket from 'ws';
 const [out, js = '', wait = '2500'] = process.argv.slice(2);
-const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--remote-debugging-port=9333', '--user-data-dir=/tmp/gc-cdp', '--window-size=1600,950', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--remote-debugging-port=9333', '--user-data-dir=/tmp/gc-cdp', `--window-size=${process.env.SIZE ?? '1600,950'}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 await sleep(1500);
 const tabs = await (await fetch('http://127.0.0.1:9333/json')).json();
@@ -16,9 +16,9 @@ const call = (method: string, params: any = {}) => new Promise<any>((res) => {
   ws.on('message', h);
   ws.send(JSON.stringify({ id: i, method, params }));
 });
-await call('Page.navigate', { url: 'http://127.0.0.1:8787/' });
+await call('Page.navigate', { url: `http://127.0.0.1:${process.env.GOGOAI_PORT ?? 8787}/` });
 await sleep(2500);
-if (js) { const r = await call('Runtime.evaluate', { expression: js, awaitPromise: true }); if (r?.exceptionDetails) console.log(r.exceptionDetails.text); }
+if (js) { const r = await call('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); if (r?.exceptionDetails) console.log(r.exceptionDetails.text); else if (r?.result?.value !== undefined) console.log(r.result.value); }
 await sleep(+wait);
 const shot = await call('Page.captureScreenshot', { format: 'png' });
 writeFileSync(out, Buffer.from(shot.data, 'base64'));

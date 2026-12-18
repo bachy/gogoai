@@ -35,6 +35,7 @@ export function loadConfig(): Config {
     const p = resolve(ROOT, f);
     if (existsSync(p)) c = merge(c, JSON.parse(readFileSync(p, 'utf8')));
   }
+  if (process.env.GOGOAI_PORT) c.port = parseInt(process.env.GOGOAI_PORT, 10);
   c.katago.model = resolve(ROOT, c.katago.model);
   c.katago.config = resolve(ROOT, c.katago.config);
   return c;

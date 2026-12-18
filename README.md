@@ -1,8 +1,21 @@
-# gogoai
+# <img src="docs/icon.png" width="48" align="top" alt=""> gogoai
 
 Revue de parties de go en local : **chat avec Claude à gauche, goban à droite**.
 Claude commente, pose des marques, joue des variantes et vérifie tout avec **KataGo en local**.
 L'IA passe par Claude Code (abonnement), sans clé API.
+
+![Le coach montre le moment le plus coûteux de la partie : le groupe marqué de triangles et le point A](docs/revue.webp)
+
+Le coach montre **un moment à la fois** : il affiche la position, marque ce dont il parle, pose une question
+et attend la réponse. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
+
+![Variante du coach : le 1 en K5 fait vivre le groupe et tue les deux pierres marquées d'une croix](docs/variante.webp)
+
+Sous le chat : joueurs, coup courant, navigation, mode essai et **courbe d'avance** cliquable.
+Le panneau « Parties » liste les dernières parties OGS et les **moments clés** calculés par le serveur
+(pertes, points ignorés plusieurs tours de suite).
+
+![Panneau des parties OGS et des moments clés](docs/parties.webp)
 
 ## Lancer
 
@@ -95,3 +108,6 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
 - `scripts/ws-chat.ts "message" [idPartie] [coup]` : envoie un message au coach et affiche le flux.
 - `scripts/moments.ts <id>` : stats et moments clés d'une partie de test analysée.
 - `scripts/analyze-fixtures.ts` : analyse les parties de test.
+- `scripts/shot.ts sortie.png ["js"] [attente]` : capture de l'interface (Chromium headless, CDP).
+- `GOGOAI_DATA=/tmp/demo GOGOAI_PORT=8788` : instance séparée (dossier de données et port à part),
+  utilisée pour les captures du README sans toucher à la vraie conversation.

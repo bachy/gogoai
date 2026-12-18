@@ -1,7 +1,7 @@
 // Test : envoie un message au coach par WebSocket et affiche le flux (usage : tsx scripts/ws-chat.ts "message" [idPartie] [coup])
 import WebSocket from 'ws';
 const [text, gameId, n] = process.argv.slice(2);
-const ws = new WebSocket('ws://127.0.0.1:8787/ws', { origin: 'http://localhost:8787' });
+const ws = new WebSocket(`ws://127.0.0.1:${process.env.GOGOAI_PORT ?? 8787}/ws`, { origin: 'http://localhost' });
 const send = (m: any) => ws.send(JSON.stringify(m));
 let sent = false;
 ws.on('open', () => {

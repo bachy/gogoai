@@ -15,7 +15,7 @@ import { ClaudeBridge } from './claude.js';
 import type { ChatItem, ClientMsg, ServerMsg } from '../shared/protocol.js';
 
 const cfg = loadConfig();
-const DATA = join(ROOT, 'data');
+const DATA = process.env.GOGOAI_DATA ? resolve(process.env.GOGOAI_DATA) : join(ROOT, 'data'); // GOGOAI_DATA : instance séparée (démo, tests)
 for (const d of ['', 'chats', 'claude-cwd', 'analysis', 'katago-logs']) mkdirSync(join(DATA, d), { recursive: true });
 
 const kata = new KataGo(cfg.katago.bin, cfg.katago.model, cfg.katago.config, ROOT);
