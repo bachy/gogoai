@@ -53,7 +53,8 @@ npm run typecheck
 
 - **Parties** : liste des dernières parties OGS de bhbh, ou ouverture par id/lien. L'analyse KataGo
   de toute la partie démarre en fond (≈ 10 min pour 260 coups, en cache ensuite) ; la courbe d'avance
-  se remplit au fur et à mesure, les moments clés apparaissent à la fin.
+  se remplit au fur et à mesure, les moments clés apparaissent à la fin
+  et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
 - **Navigation** : ← → dans la partie ou la variante affichée (Maj : ±10 coups), ↑ ↓ d'une variante à l'autre,
   Origine/Fin, clic sur la courbe, numéro de coup. Les flèches marchent aussi dans la zone de message vide.
 - **Arbre** : les variantes du coach (bleu) et tes essais (vert), accrochés au coup d'où ils partent. « V2.3 » est la

@@ -84,13 +84,38 @@ function getBridge(): ClaudeBridge {
     saveHistory();
     broadcast({ type: 'chat-end', error: r.error, cost: r.cost, ref });
     broadcast({ type: 'busy', busy: false });
+    if (reviewWaiting) autoReview();
   });
   b.on('status', (t: string, level: 'warn' | 'info') => status(t, level));
   bridge = b;
   return b;
 }
 
+// ---------- revue automatique à la fin de l'analyse ----------
+let talkedAbout: unknown = null;       // partie sur laquelle l'utilisateur a déjà écrit depuis son ouverture
+let reviewWaiting: unknown = null;     // partie à commenter dès que le coach aura fini de répondre
+
+/** Lance la revue, sauf si la conversation de cette partie a déjà commencé. */
+function autoReview() {
+  const g = session.game;
+  const waited = reviewWaiting;
+  reviewWaiting = null;
+  if (!g || !g.userColor || talkedAbout === g || (waited && waited !== g)) return;
+  if (chatKey === g.id && history.length) return;
+  if (bridge?.busy) { reviewWaiting = g; return; }
+  const note = { name: 'analyse terminée', summary: '· le coach commence la revue' };
+  history.push({ role: 'tool', text: `${note.name} ${note.summary}` });
+  broadcast({ type: 'chat-tool', ...note });
+  ask("(message automatique) L'analyse KataGo de la partie est terminée. Commence la revue : montre le moment le plus important.");
+}
+// cached : analyse déjà faite à l'ouverture ; si c'est le coach qui ouvre la partie, il répond déjà à une demande.
+// Le délai laisse l'ouverture basculer sur la conversation de la partie.
+session.on('analysed', (cached: boolean) => setTimeout(() => {
+  if (!cached || chatKey === session.game?.id) autoReview();
+}, 300));
+
 function onChat(text: string) {
+  talkedAbout = session.game;
   const ref = session.game ? session.ref : undefined;
   history.push({ role: 'user', text, ref });
   broadcast({ type: 'chat-user', text, ref });

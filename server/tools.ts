@@ -81,6 +81,7 @@ export class Coach {
       this.s.analysisProgress = this.store.progress(a);
       if (this.s.analysisProgress === 1 && g.userColor) this.s.moments = keyMoments(g, a, g.userColor);
     };
+    const cached = !!a0 && this.store.progress(a0) === 1;
     if (a0) update(a0);
     let last = 0;
     this.store.ensure(g, visits, (a) => {
@@ -89,6 +90,7 @@ export class Coach {
     }).then((a) => {
       update(a);
       this.s.changed();
+      if (this.s.game === g) this.s.emit('analysed', cached);
     })
       .catch((e) => this.s.emit('status', `analyse : ${e.message}`));
     this.s.changed();
