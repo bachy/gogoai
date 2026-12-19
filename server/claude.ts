@@ -150,5 +150,6 @@ function shortArgs(input: any): string {
 function cleanEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_EFFORT)/.test(k)) env[k] = v;
+  env.MCP_TOOL_TIMEOUT ??= '180000'; // demontrer_statut peut prendre une minute
   return env;
 }

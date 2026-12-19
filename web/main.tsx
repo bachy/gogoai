@@ -3,7 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { BoundedGoban, type Marker } from '@sabaki/shudan';
 import '@sabaki/shudan/css/goban.css';
 import './style.css';
-import type { ChatItem, ClientMsg, GameItem, ServerMsg, ViewState } from '../shared/protocol.js';
+import type { ChatItem, ClientMsg, GameItem, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
+import { findRefs } from '../shared/refs.js';
+import { TreePanel } from './tree.js';
 
 // ---------- connexion ----------
 type Listener = (m: ServerMsg) => void;
@@ -21,14 +23,23 @@ function send(m: ClientMsg) {
 }
 
 // ---------- rendu léger du texte de Claude ----------
-function renderText(t: string) {
+function renderText(t: string, known: (ref: string) => boolean) {
   const esc = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const html = esc
+  let html = '', at = 0;
+  for (const h of findRefs(esc)) {
+    const label = esc.slice(h.index, h.index + h.length);
+    html += esc.slice(at, h.index) + (known(h.ref)
+      ? `<button class="ref" data-ref="${h.ref}" title="Afficher cette position">${label}</button>`
+      : label);
+    at = h.index + h.length;
+  }
+  html = (html + esc.slice(at))
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\n/g, '<br>');
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
+const refLabel = (ref: string) => (/^\d/.test(ref) ? `coup ${ref}` : ref);
 
 // ---------- application ----------
 function App() {
@@ -46,7 +57,7 @@ function App() {
         case 'view': setView(m.view); break;
         case 'games': setGames(m.games); break;
         case 'chat-history': setChat(m.items); break;
-        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text }]); break;
+        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text, ref: m.ref }]); break;
         case 'chat-start': setChat((c) => [...c, { role: 'assistant', text: '' }]); break;
         case 'chat-delta': setChat((c) => {
           const last = c[c.length - 1];
@@ -54,7 +65,11 @@ function App() {
           return [...c.slice(0, -1), { ...last, text: last.text + m.text }];
         }); break;
         case 'chat-tool': setChat((c) => [...c, { role: 'tool', text: `${m.name} ${m.summary}` }]); break;
-        case 'chat-end': if (m.error) setChat((c) => [...c, { role: 'tool', text: `⚠ ${m.error}` }]); break;
+        case 'chat-end': setChat((c) => {
+          const last = c[c.length - 1];
+          const out = m.ref && last?.role === 'assistant' ? [...c.slice(0, -1), { ...last, ref: m.ref }] : c;
+          return m.error ? [...out, { role: 'tool', text: `⚠ ${m.error}` }] : out;
+        }); break;
         case 'busy': setBusy(m.busy); break;
         case 'status': setStatus(m.text ? { text: m.text, level: m.level } : null); break;
       }
@@ -64,16 +79,18 @@ function App() {
     return () => { listeners.delete(l); };
   }, []);
 
-  // clavier : ← → pour naviguer, hors zone de saisie
+  // clavier : ← → avancer, ↑ ↓ changer de variante ; aussi depuis la zone de message quand elle est vide
   useEffect(() => {
+    const keys: Record<string, NavDir> = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'up', ArrowDown: 'down', Home: 'start', End: 'end' };
     const h = (e: KeyboardEvent) => {
-      if (!view || (e.target as HTMLElement).closest('textarea, input')) return;
-      const n = view.n;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); view.variation ? send({ type: 'undo' }) : send({ type: 'goto', n: n - (e.shiftKey ? 10 : 1) }); }
-      if (e.key === 'ArrowRight') { e.preventDefault(); send({ type: 'goto', n: n + (e.shiftKey ? 10 : 1) }); }
-      if (e.key === 'Home') send({ type: 'goto', n: 0 });
-      if (e.key === 'End') send({ type: 'goto', n: view.game.total });
-      if (e.key === 'Escape') send({ type: 'back-to-game' });
+      const field = (e.target as HTMLElement).closest('textarea, input') as HTMLTextAreaElement | null;
+      if (!view || e.ctrlKey || e.altKey || e.metaKey || (field && (field.tagName === 'INPUT' || field.value))) return;
+      if (e.key === 'Escape') return send({ type: 'back-to-game' });
+      const dir = keys[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      if (e.shiftKey && (dir === 'prev' || dir === 'next')) send({ type: 'goto', n: view.n + (dir === 'next' ? 10 : -10) });
+      else send({ type: 'nav', dir });
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -82,7 +99,7 @@ function App() {
   const openPanel = () => { setPanel(!panel); if (!games) send({ type: 'list-games' }); };
 
   return (
-    <div class="app">
+    <div class={'app' + (view ? '' : ' no-tree')}>
       <section class="left">
         <header>
           <b>gogoai</b>
@@ -92,11 +109,12 @@ function App() {
           <button title="Nouvelle conversation pour cette partie" onClick={() => confirm('Effacer la conversation de cette partie ?') && send({ type: 'new-chat' })}>Nouveau chat</button>
         </header>
         {panel && <GamesPanel games={games} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setPanel(false); }} onRefresh={() => { setGames(null); send({ type: 'list-games' }); }} />}
-        <Chat items={chat} busy={busy} />
+        <Chat items={chat} busy={busy} view={view} />
         {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
         <Composer busy={busy} hasGame={!!view} />
         {view && <Controls view={view} />}
       </section>
+      {view && <TreePanel view={view} send={send} />}
       <section class="right">
         {view ? <Board view={view} /> : <Empty onOpen={openPanel} />}
       </section>
@@ -146,7 +164,13 @@ function GamesPanel({ games, view, onOpen, onRefresh }: { games: GameItem[] | nu
   );
 }
 
-function Chat({ items, busy }: { items: ChatItem[]; busy: boolean }) {
+function Chat({ items, busy, view }: { items: ChatItem[]; busy: boolean; view: ViewState | null }) {
+  const ids = new Set(view?.tree.map((r) => r.id));
+  const known = (ref: string) => !!view && (/^\d/.test(ref) ? +ref <= view.game.total : ids.has(ref.split('.')[0]));
+  const onClick = (e: MouseEvent) => {
+    const ref = (e.target as HTMLElement).closest<HTMLElement>('[data-ref]')?.dataset.ref;
+    if (ref) send({ type: 'show', ref });
+  };
   const ref = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   useLayoutEffect(() => {
@@ -154,12 +178,15 @@ function Chat({ items, busy }: { items: ChatItem[]; busy: boolean }) {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [items, busy]);
   return (
-    <div class="chat" ref={ref} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+    <div class="chat" ref={ref} onClick={onClick} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {items.length === 0 && <div class="hint center">Pose une question au coach. Exemple : « fais-moi la revue de cette partie ».</div>}
       {items.map((it) =>
         it.role === 'tool'
           ? <div class="msg tool">{it.text}</div>
-          : <div class={'msg ' + it.role}>{renderText(it.text)}</div>)}
+          : <div class={'msg ' + it.role}>
+              {renderText(it.text, known)}
+              {it.ref && known(it.ref) && <button class="at" data-ref={it.ref} title="Revenir à la position de ce message">↪ {refLabel(it.ref)}</button>}
+            </div>)}
       {busy && <div class="msg typing">…</div>}
     </div>
   );
@@ -226,7 +253,8 @@ function Board({ view }: { view: ViewState }) {
 
 /** Infos de partie, navigation et courbe : sous le chat. */
 function Controls({ view }: { view: ViewState }) {
-  const g = view.game;
+  const g = view.game, cur = view.cursor;
+  const nav = (dir: NavDir) => () => send({ type: 'nav', dir });
   const userName = g.userColor === 'B' ? g.black : g.userColor === 'W' ? g.white : null;
   return (
     <div class="controls">
@@ -238,28 +266,28 @@ function Controls({ view }: { view: ViewState }) {
         <span class="muted">prisonniers ●{view.captures.B} ○{view.captures.W}</span>
       </div>
       <div class="info">
-        <span>coup <b>{view.n}</b>/{g.total}{view.variation ? ` + ${view.variation.moves.length} (${view.variation.owner === 'user' ? 'essai' : 'variante coach'})` : ''}</span>
+        <span>coup <b>{view.n}</b>/{g.total}{cur && <> · <b>{cur.rev}.{cur.step}</b>/{cur.end} ({cur.owner === 'user' ? 'essai' : 'coach'})</>}</span>
         <span>trait <span class={'stone ' + (view.toPlay === 'B' ? 'b' : 'w')} /></span>
         <span class="grow" />
         {view.analysisProgress < 1 && <span class="muted">analyse {Math.round(view.analysisProgress * 100)} %</span>}
       </div>
       <div class="nav">
-        <button title="Début (Origine)" onClick={() => send({ type: 'goto', n: 0 })}>⏮</button>
+        <button title="Début (Origine)" onClick={nav('start')}>⏮</button>
         <button title="-10 (Maj+←)" onClick={() => send({ type: 'goto', n: view.n - 10 })}>«</button>
-        <button title="Précédent (←)" onClick={() => send({ type: 'goto', n: view.n - 1 })}>◀</button>
+        <button title="Précédent (←)" onClick={nav('prev')}>◀</button>
         <MoveInput n={view.n} total={g.total} />
-        <button title="Suivant (→)" onClick={() => send({ type: 'goto', n: view.n + 1 })}>▶</button>
+        <button title="Suivant (→)" onClick={nav('next')}>▶</button>
         <button title="+10 (Maj+→)" onClick={() => send({ type: 'goto', n: view.n + 10 })}>»</button>
-        <button title="Fin" onClick={() => send({ type: 'goto', n: g.total })}>⏭</button>
+        <button title="Fin" onClick={nav('end')}>⏭</button>
         <span class="sep" />
         <label class={'toggle' + (view.essai ? ' on' : '')} title="Mode essai : un clic pose une pierre (sinon un clic montre un point au coach)">
           <input type="checkbox" checked={view.essai} onChange={(e) => send({ type: 'essai', on: (e.target as HTMLInputElement).checked })} /> Essai
         </label>
       </div>
-      {(view.variation || view.markCount > 0) && (
+      {cur && (
         <div class="nav">
-          {view.variation && <button onClick={() => send({ type: 'undo' })}>Annuler un coup</button>}
-          {view.variation && <button onClick={() => send({ type: 'back-to-game' })}>Retour à la partie</button>}
+          {cur.canUndo && <button onClick={() => send({ type: 'undo' })}>Annuler un coup</button>}
+          <button title="Échap" onClick={() => send({ type: 'back-to-game' })}>Retour à la partie</button>
           {view.markCount > 0 && <button onClick={() => send({ type: 'clear-marks' })}>Effacer les marques</button>}
         </div>
       )}

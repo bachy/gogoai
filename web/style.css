@@ -35,7 +35,9 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-.app { display: grid; grid-template-columns: minmax(380px, 34%) 1fr; height: 100%; }
+/* le goban prend un carré de la hauteur de la fenêtre ; le chat prend le reste */
+.app { display: grid; grid-template-columns: minmax(360px, 1fr) 215px minmax(0, 100vh); height: 100%; }
+.app.no-tree { grid-template-columns: minmax(360px, 34%) 1fr; }
 .grow { flex: 1; }
 .muted { color: var(--muted); }
 .hint { color: var(--muted); font-size: .9rem; }
@@ -105,6 +107,38 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .curve .moment-line { stroke: #e07a6d55; vector-effect: non-scaling-stroke; }
 .curve-label { position: absolute; top: 3px; right: 8px; background: #11100ecc; padding: 0 .3rem; border-radius: 3px; font-size: .75rem; color: var(--muted); pointer-events: none; }
 .empty-curve { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: .85rem; border: 1px dashed var(--line); border-radius: 6px; }
+
+/* références cliquables dans le chat */
+.ref { display: inline; font: inherit; font-weight: 600; color: var(--accent); background: none; border: none; border-bottom: 1px dotted var(--accent); border-radius: 0; padding: 0; }
+.ref:hover { background: var(--user); }
+.msg .at { display: block; margin-top: .25rem; padding: 0; border: none; background: none; font-size: .8rem; color: var(--muted); }
+.msg .at:hover { color: var(--accent); }
+.msg.user .at { margin-left: auto; }
+
+/* ----- arbre des variantes, entre le chat et le goban ----- */
+.tree { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: .6rem .5rem; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.tree > * { flex: none; }
+.tree button { background: none; border: none; text-align: left; }
+.turn, .fold { position: relative; padding: .12rem .3rem .12rem 1.1rem; font-size: .85rem; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree .fold { color: var(--muted); font-size: .78rem; }
+/* tronc : la partie */
+.turn::before, .fold::before { content: ''; position: absolute; left: .4rem; top: 0; bottom: 0; border-left: 2px solid var(--line); }
+.fold::before { border-left-style: dotted; }
+.turn::after { content: ''; position: absolute; left: calc(.4rem - 3px); top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.turn.key::after { background: var(--bad); }
+.turn .what { color: var(--muted); margin-left: .4rem; font-size: .78rem; }
+.tree .turn.here { background: var(--user); color: var(--accent); font-weight: 600; }
+.branch { border-left: 2px solid #5b7fa3; padding: .1rem 0 .1rem .35rem; margin: .1rem 0; border-radius: 0 4px 4px 0; }
+.branch.user { border-left-color: var(--good); }
+.branch.here { background: var(--user); }
+.branch .head { display: flex; align-items: flex-start; }
+.branch .name { flex: 1; min-width: 0; padding: .1rem .15rem; font-size: .85rem; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.branch.here .name b { color: var(--accent); }
+.branch .act { padding: .1rem .25rem; font-size: .8rem; color: var(--muted); }
+.branch .steps { display: flex; flex-wrap: wrap; gap: 3px; padding: .15rem .1rem .2rem; }
+.tree .step { font-size: .75rem; padding: .05rem .35rem; border-radius: 9px; border: 1px solid transparent; }
+.tree .step.b { background: #0c0c0c; color: #eee; } .tree .step.w { background: #d9d6cf; color: #111; }
+.tree .step.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 /* ----- colonne droite : le goban, toute la place ----- */
 .right { min-width: 0; min-height: 0; background: var(--bg); }

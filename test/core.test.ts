@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Board from '@sabaki/go-board';
 import { fromGtp, toGtp, fromSgf, dist, fmtLead } from '../shared/coords.js';
 import { parseSgf, play, boardsFor, toPlayAfter } from '../server/game.js';
 import { Session } from '../server/session.js';
+import { findRefs } from '../shared/refs.js';
 import { buildQuery } from '../server/katago.js';
 
 const fixture = (id: string) => parseSgf(readFileSync(`test/fixtures/${id}.sgf`, 'utf8'), id, 'bhbh');
@@ -103,31 +106,110 @@ describe('règles', () => {
 });
 
 describe('session et variantes', () => {
-  it('variante numérotée, annulation, contexte utilisateur', () => {
+  const at = (n: number) => {
     const s = new Session();
     s.open(fixture('93442676'));
-    s.goTo(100);
+    s.goTo(n);
+    return s;
+  };
+  const pts = (...p: string[]) => p.map((x) => fromGtp(x));
+
+  it('variante numérotée, essai, annulation, contexte utilisateur', () => {
+    const s = at(100);
     expect(s.position().toPlay).toBe('B');
-    s.playVariation([fromGtp('A1'), fromGtp('A2')], 'coach', { reset: true });
-    const v = s.view()!;
-    expect(v.variation?.moves).toEqual(['A1', 'A2']);
-    expect(v.markers.filter((m) => m.type === 'label').map((m) => m.label)).toEqual(['1', '2']);
-    expect(s.position().toPlay).toBe('B');
-    s.undoVariation();
-    expect(s.view()!.variation?.moves).toEqual(['A1']);
+    s.playVariation(pts('A1', 'A2'), 'coach');
+    expect(s.ref).toBe('V1.2');
+    expect(s.view()!.markers.map((m) => m.label)).toEqual(['1', '2']);
+    s.undo(); // un coup du coach ne s'annule pas
+    expect(s.ref).toBe('V1.2');
+    s.nav('prev');
     s.essai = true;
     s.userClick(fromGtp('B1')!);
-    expect(s.takeUserContext()).toBe('[goban: coup 100 + essai N A1, B B1]');
+    expect(s.ref).toBe('V1a.2'); // l'essai bifurque, V1 reste intacte
+    expect(s.tree.get('V1')!.moves).toHaveLength(2);
+    expect(s.takeUserContext()).toBe("[goban: coup 100 · V1a.2 (essai de l'utilisateur) : N A1, B B1]");
+    s.undo();
+    expect(s.ref).toBe('V1.1');
+    expect(s.tree.get('V1a')).toBeUndefined();
     s.essai = false;
     s.userClick(fromGtp('K10')!);
     expect(s.takeUserContext()).toContain('point montré K10');
   });
-  it('un coup illégal dans une variante ne pose rien', () => {
-    const s = new Session();
-    s.open(fixture('93442676'));
-    s.goTo(10);
+  it('un coup illégal ne pose rien et ne crée pas de variante', () => {
+    const s = at(10);
     const occupied = toGtp(s.game!.moves[0].v);
-    expect(() => s.playVariation([fromGtp('A1'), fromGtp(occupied)], 'coach', { reset: true })).toThrow(/coup 2/);
-    expect(s.variation).toBeNull();
+    expect(() => s.playVariation(pts('A1', occupied), 'coach')).toThrow(/coup 2/);
+    expect(s.tree.revs).toHaveLength(0);
+    expect(s.ref).toBe('10');
+  });
+  it('une suite déjà jouée rouvre sa variante', () => {
+    const s = at(100);
+    s.playVariation(pts('A1', 'A2', 'B1'), 'coach');
+    s.goTo(100);
+    s.playVariation(pts('A1', 'A2'), 'coach');
+    expect(s.ref).toBe('V1.2');
+    s.playVariation(pts('A1', 'C1'), 'coach');
+    expect(s.ref).toBe('V1a.2');
+    s.goTo(100);
+    s.playVariation(pts('A1', 'C1', 'D1'), 'coach');
+    expect(s.ref).toBe('V1a.3');
+    expect(s.tree.revs.map((r) => r.id)).toEqual(['V1', 'V1a']);
+  });
+  it('les marques restent attachées à leur position', () => {
+    const s = at(50);
+    s.mark([{ v: fromGtp('K10')!, type: 'triangle' }], 'coach');
+    expect(s.ref).toBe('V1.0');
+    s.goTo(60);
+    expect(s.view()!.markCount).toBe(0);
+    s.show('V1');
+    expect(s.view()!.markCount).toBe(1);
+    s.goTo(50);
+    s.mark([{ v: fromGtp('K10')!, type: 'triangle' }], 'coach');
+    expect(s.tree.revs).toHaveLength(1); // même annotation : pas de doublon
+    s.clearMarks();
+    expect(s.ref).toBe('50');
+  });
+  it('navigation : pas à pas, sous-variante en bout de branche, d\'une variante à l\'autre', () => {
+    const s = at(100);
+    s.playVariation(pts('A1', 'A2'), 'coach');
+    s.playVariation(pts('B1'), 'user', { from: 'affiche' });
+    expect(s.ref).toBe('V1a.3');
+    s.goTo(40);
+    s.playVariation(pts('A1'), 'coach');
+    expect(s.tree.ordered().map((r) => r.id)).toEqual(['V2', 'V1', 'V1a']);
+    s.nav('down'); expect(s.ref).toBe('V1.2');
+    s.nav('next'); expect(s.ref).toBe('V1a.3');
+    s.nav('up'); s.nav('up'); expect(s.ref).toBe('V2.1');
+    s.nav('prev'); s.nav('prev'); expect(s.ref).toBe('39');
+  });
+  it('arbre relu du disque, numéros jamais réutilisés', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gogoai-'));
+    const s = new Session(dir);
+    s.open(fixture('93442676'));
+    s.goTo(100);
+    s.playVariation(pts('A1'), 'coach');
+    s.goTo(100);
+    s.playVariation(pts('B1'), 'coach');
+    s.renameRev('V2', 'mon titre', 'user');
+    s.renameRev('V2', 'titre du coach', 'coach');
+    s.deleteRev('V1');
+    const t = new Session(dir);
+    t.open(fixture('93442676'));
+    expect(t.tree.revs.map((r) => [r.id, r.title])).toEqual([['V2', 'mon titre']]);
+    t.goTo(100);
+    t.playVariation(pts('A1'), 'coach');
+    expect(t.ref).toBe('V3.1');
+    expect(() => t.show('V1')).toThrow(/inconnue/);
+    expect(() => t.show('V2.9')).toThrow(/pas 1/);
+  });
+});
+
+describe('références dans le chat', () => {
+  it('variantes et coups, sans confondre avec un point du goban', () => {
+    const refs = (s: string) => findRefs(s).map((r) => r.ref);
+    expect(refs('Regarde V2.3, puis V12a. Et V2a1.4 ?')).toEqual(['V2.3', 'V12a', 'V2a1.4']);
+    expect(refs('au coup 95, Noir R2')).toEqual(['95']);
+    expect(refs('V2.')).toEqual(['V2']);
+    expect(refs('AV2 Vrai')).toEqual([]);
   });
 });

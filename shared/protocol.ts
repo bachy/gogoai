@@ -1,12 +1,15 @@
 // Messages échangés entre le serveur et le navigateur (WebSocket).
 import type { Color, Vertex, Sign } from './coords.js';
 
+export type Owner = 'coach' | 'user';
 export type MarkerType = 'label' | 'triangle' | 'square' | 'cross' | 'circle';
 
 export interface ViewState {
   game: { id: string; black: string; white: string; result: string; userColor: Color | null; total: number; komi: number; size: number };
   n: number;
-  variation: { from: number; owner: 'coach' | 'user'; moves: string[] } | null;
+  /** Variante affichée (null : la partie elle-même). */
+  cursor: { rev: string; step: number; end: number; owner: Owner; canUndo: boolean } | null;
+  tree: RevView[];
   signMap: Sign[][];
   markers: { v: Vertex; type: MarkerType; label?: string }[];
   markCount: number;             // marques posées (hors numéros de variante)
@@ -20,6 +23,15 @@ export interface ViewState {
   selected: Vertex | null;
 }
 
+/** Une variante de l'arbre, dans l'ordre d'affichage. */
+export interface RevView {
+  id: string; parent: string | null; depth: number;
+  n: number;                      // coup de la partie d'où elle part
+  at: number;                     // ses coups propres portent les numéros at+1, at+2…
+  moves: { color: Color; p: string }[];
+  owner: Owner; title?: string;
+}
+
 export interface GameItem {
   id: string; black: string; white: string; result: string; ended: string;
   userColor: Color | null; userWon: boolean | null;
@@ -31,19 +43,26 @@ export type ServerMsg =
   | { type: 'chat-start'; role: 'assistant' }
   | { type: 'chat-delta'; text: string }
   | { type: 'chat-tool'; name: string; summary: string }
-  | { type: 'chat-end'; error?: string; cost?: number }
-  | { type: 'chat-user'; text: string }
+  | { type: 'chat-end'; error?: string; cost?: number; ref?: string }
+  | { type: 'chat-user'; text: string; ref?: string }
   | { type: 'chat-history'; items: ChatItem[] }
   | { type: 'status'; text: string; level?: 'info' | 'warn' | 'error' }
   | { type: 'busy'; busy: boolean };
 
-export type ChatItem = { role: 'user' | 'assistant' | 'tool'; text: string };
+/** ref : position affichée au moment du message (« 95 » ou « V2.3 »). */
+export type ChatItem = { role: 'user' | 'assistant' | 'tool'; text: string; ref?: string };
+
+export type NavDir = 'prev' | 'next' | 'start' | 'end' | 'up' | 'down';
 
 export type ClientMsg =
   | { type: 'hello' }
   | { type: 'list-games' }
   | { type: 'open-game'; id: string }
   | { type: 'goto'; n: number }
+  | { type: 'show'; ref: string }
+  | { type: 'nav'; dir: NavDir }
+  | { type: 'rename-rev'; id: string; title: string }
+  | { type: 'delete-rev'; id: string }
   | { type: 'click'; v: Vertex }
   | { type: 'essai'; on: boolean }
   | { type: 'undo' }

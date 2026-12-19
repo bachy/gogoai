@@ -16,13 +16,13 @@ import type { ChatItem, ClientMsg, ServerMsg } from '../shared/protocol.js';
 
 const cfg = loadConfig();
 const DATA = process.env.GOGOAI_DATA ? resolve(process.env.GOGOAI_DATA) : join(ROOT, 'data'); // GOGOAI_DATA : instance séparée (démo, tests)
-for (const d of ['', 'chats', 'claude-cwd', 'analysis', 'katago-logs']) mkdirSync(join(DATA, d), { recursive: true });
+for (const d of ['', 'chats', 'claude-cwd', 'arbres', 'analysis', 'katago-logs']) mkdirSync(join(DATA, d), { recursive: true });
 
 const kata = new KataGo(cfg.katago.bin, cfg.katago.model, cfg.katago.config, ROOT);
 kata.ready.then(() => log('KataGo prêt')).catch((e) => { log(String(e)); status(`KataGo : ${e.message}`, 'error'); });
 const store = new AnalysisStore(join(DATA, 'analysis'), kata, cfg.katago.model);
 const ogs = new Ogs(DATA, cfg.ogsId, cfg.ogsUser);
-const session = new Session();
+const session = new Session(join(DATA, 'arbres'));
 const coach = new Coach(cfg, session, kata, store, ogs);
 
 // ---------- MCP ----------
@@ -76,9 +76,13 @@ function getBridge(): ClaudeBridge {
   });
   b.on('end', (r: { error?: string; cost?: number }) => {
     current = null;
+    // la réponse garde la position que le coach montrait, pour y revenir plus tard
+    const ref = session.coachRef;
+    const last = history.at(-1);
+    if (ref && last?.role === 'assistant') last.ref = ref;
     if (r.error) history.push({ role: 'tool', text: `⚠ ${r.error}` });
     saveHistory();
-    broadcast({ type: 'chat-end', error: r.error, cost: r.cost });
+    broadcast({ type: 'chat-end', error: r.error, cost: r.cost, ref });
     broadcast({ type: 'busy', busy: false });
   });
   b.on('status', (t: string, level: 'warn' | 'info') => status(t, level));
@@ -87,10 +91,16 @@ function getBridge(): ClaudeBridge {
 }
 
 function onChat(text: string) {
+  const ref = session.game ? session.ref : undefined;
+  history.push({ role: 'user', text, ref });
+  broadcast({ type: 'chat-user', text, ref });
+  ask(text);
+}
+
+function ask(text: string) {
   const ctx = session.game ? `[goban: partie ${session.game.id} · ${session.takeUserContext().replace(/^\[goban: /, '')}` : '';
   const full = ctx ? `${ctx}\n${text}` : text;
-  history.push({ role: 'user', text });
-  broadcast({ type: 'chat-user', text });
+  session.coachRef = undefined;
   broadcast({ type: 'busy', busy: true });
   try { getBridge().send(full); } catch (e: any) { status(e.message, 'error'); broadcast({ type: 'busy', busy: false }); }
 }
@@ -125,8 +135,12 @@ async function onClient(ws: WebSocket, m: ClientMsg) {
       case 'goto': session.goTo(m.n); break;
       case 'click': session.userClick(m.v); break;
       case 'essai': session.essai = m.on; session.changed(); break;
-      case 'undo': session.undoVariation(); break;
-      case 'back-to-game': session.clearVariation(); break;
+      case 'show': session.show(m.ref); break;
+      case 'nav': session.nav(m.dir); break;
+      case 'rename-rev': session.renameRev(m.id, m.title, 'user'); break;
+      case 'delete-rev': session.deleteRev(m.id); break;
+      case 'undo': session.undo(); break;
+      case 'back-to-game': session.backToGame(); break;
       case 'clear-marks': session.clearMarks(); break;
       case 'chat': if (m.text?.trim()) onChat(m.text.trim()); break;
       case 'stop': bridge?.stop(); break;
@@ -143,7 +157,7 @@ async function onClient(ws: WebSocket, m: ClientMsg) {
 }
 
 // ---------- HTTP ----------
-const DIST = join(ROOT, 'dist');
+const DIST = process.env.GOGOAI_DIST ? resolve(process.env.GOGOAI_DIST) : join(ROOT, 'dist');
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
 
 function readBody(req: IncomingMessage): Promise<unknown> {
@@ -194,12 +208,12 @@ const lastFile = join(DATA, 'last.json');
 let lastSaved = '';
 session.on('view', () => {
   if (!session.game) return;
-  const cur = JSON.stringify({ id: session.game.id, n: session.n });
+  const cur = JSON.stringify({ id: session.game.id, n: session.n, ref: session.ref });
   if (cur !== lastSaved) { lastSaved = cur; writeFileSync(lastFile, cur); }
 });
 if (existsSync(lastFile)) {
   const last = JSON.parse(readFileSync(lastFile, 'utf8'));
-  coach.openGame(last.id).then(() => { switchChat(last.id); session.goTo(last.n ?? 0); }).catch((e) => log(`reprise : ${e.message}`));
+  coach.openGame(last.id).then(() => { switchChat(last.id); try { session.show(last.ref ?? String(last.n ?? 0)); } catch { session.goTo(last.n ?? 0); } }).catch((e) => log(`reprise : ${e.message}`));
 }
 
 server.listen(cfg.port, '127.0.0.1', () => log(`gogoai sur http://127.0.0.1:${cfg.port}`));

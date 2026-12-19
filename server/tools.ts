@@ -8,6 +8,8 @@ import type { AnalysisStore, GameAnalysis } from './analysis.js';
 import { fmtMoment, keyMoments, moveStats, summarizePlayer } from './stats.js';
 import type { Ogs, GameListItem } from './ogs.js';
 import type { Session } from './session.js';
+import type { Rev } from './tree.js';
+import { GroupDemo, type Demo, type Line } from './demo.js';
 import type { Config } from './config.js';
 
 export interface ToolDef {
@@ -84,7 +86,10 @@ export class Coach {
     this.store.ensure(g, visits, (a) => {
       update(a);
       if (Date.now() - last > 1000) { last = Date.now(); this.s.changed(); }
-    }).then((a) => { update(a); this.s.changed(); })
+    }).then((a) => {
+      update(a);
+      this.s.changed();
+    })
       .catch((e) => this.s.emit('status', `analyse : ${e.message}`));
     this.s.changed();
   }
@@ -141,11 +146,13 @@ export class Coach {
       },
       {
         name: 'aller_au_coup',
-        description: 'Affiche la position de la partie après le coup n (efface variante et marques).',
+        description: 'Affiche la position de la partie après le coup n (quitte la variante affichée, qui reste dans l\'arbre). Dit quelles variantes partent de ce coup.',
         shape: { n: z.number().int().min(0) },
         run: async ({ n }) => {
           this.s.goTo(n);
-          return this.describeCurrent();
+          this.shown();
+          const here = this.s.tree.ordered().filter((r) => !r.parent && r.n === this.s.n);
+          return this.describeCurrent() + (here.length ? `\nvariantes ici : ${here.map((r) => this.fmtRev(r)).join(' | ')}` : '');
         },
       },
       {
@@ -156,51 +163,88 @@ export class Coach {
       },
       {
         name: 'marquer',
-        description: 'Pose des marques sur le goban (s\'ajoutent aux existantes). type : lettre (avec texte), triangle, carré, croix, cercle, texte.',
+        description: 'Pose des marques sur la position affichée et les enregistre avec elle (elles s\'ajoutent aux existantes ; chaque position a les siennes). Sur une position de partie, crée une position annotée avec son étiquette (V1…). type : lettre (avec texte), triangle, carré, croix, cercle, texte.',
         shape: {
           marques: z.array(z.object({
             point: P,
             type: z.enum(['lettre', 'texte', 'triangle', 'carré', 'croix', 'cercle']),
             texte: z.string().max(3).optional(),
           })).min(1),
-          effacer_avant: z.boolean().optional(),
+          effacer_avant: z.boolean().optional().describe('remplace les marques déjà enregistrées sur cette position'),
+          titre: z.string().max(80).optional().describe('titre court de la position annotée'),
         },
-        run: async ({ marques, effacer_avant }) => {
-          this.g();
-          if (effacer_avant) this.s.markers.clear();
+        run: async ({ marques, effacer_avant, titre }) => {
           const map: Record<string, MarkerType> = { lettre: 'label', texte: 'label', triangle: 'triangle', carré: 'square', croix: 'cross', cercle: 'circle' };
+          const numbers = this.s.numbers();
+          const refused: string[] = [];
           let letter = 0;
+          const list = [];
           for (const m of marques) {
             const t = map[m.type];
             const label = t === 'label' ? (m.texte ?? String.fromCharCode(65 + letter++)) : undefined;
-            this.s.mark(this.pt(m.point), t, label);
+            const v = this.pt(m.point);
+            const k = numbers.get(v.join(','));
+            if (k) refused.push(`${m.point} porte déjà le numéro ${k}`);
+            else list.push({ v, type: t, label });
           }
-          this.s.changed();
-          return 'ok';
+          if (list.length || effacer_avant) this.s.mark(list, 'coach', effacer_avant);
+          if (titre && this.s.cur.rev) this.s.renameRev(this.s.cur.rev, titre, 'coach');
+          this.shown();
+          return `marques posées sur ${this.s.ref}${refused.length ? ` · non posées : ${refused.join(', ')}` : ''}`;
         },
       },
       {
         name: 'effacer_marques',
-        description: 'Efface toutes les marques.',
+        description: 'Efface les marques de la position affichée.',
         shape: {},
         run: async () => { this.s.clearMarks(); return 'ok'; },
       },
       {
         name: 'jouer_variante',
-        description: 'Joue une suite de coups sur le goban, couleurs alternées à partir du trait. Par défaut part de la position de partie affichée ; prolonger=true continue la variante affichée (ex. celle de l\'utilisateur). « pass » autorisé.',
+        description: 'Joue une suite de coups, couleurs alternées à partir du trait, pierres numérotées. La suite est enregistrée dans l\'arbre et reçoit une étiquette (V2, V2a…) ; une suite déjà jouée rouvre la sienne. Par défaut part de la position de partie ; prolonger=true continue la position affichée ; depuis="V2.1" part de ce pas. « pass » autorisé.',
         shape: {
           coups: z.array(z.string()).min(1).describe('ex. ["K10","L11","pass"]'),
-          numeroter: z.boolean().optional().describe('numéros sur les pierres (défaut oui)'),
+          titre: z.string().max(80).optional().describe('titre court, ex. « Noir coupe en K5 »'),
           prolonger: z.boolean().optional(),
+          depuis: z.string().optional().describe('référence de départ : « V2.1 » ou un numéro de coup'),
           premiere_couleur: z.enum(['B', 'W']).optional().describe('forcer la couleur du premier coup (B=Noir, W=Blanc)'),
         },
-        run: async ({ coups, numeroter, prolonger, premiere_couleur }) => {
+        run: async ({ coups, titre, prolonger, depuis, premiere_couleur }) => {
           const g = this.g();
           const pts = coups.map((c: string) => fromGtp(c, g.size));
-          const { added, captured } = this.s.playVariation(pts, 'coach', { numbered: numeroter ?? true, reset: !prolonger, firstColor: premiere_couleur });
+          const from = depuis ? this.s.tree.parse(depuis) : prolonger ? 'affiche' : 'partie';
+          if (typeof from === 'object' && from.n > this.s.total) throw new Error(`la partie s'arrête au coup ${this.s.total}`);
+          const { added, captured } = this.s.playVariation(pts, 'coach', { from, firstColor: premiere_couleur });
+          if (titre) this.s.renameRev(this.s.cur.rev!, titre, 'coach');
+          this.shown();
           const cap = captured.length ? ` · capture ${captured.length} (${captured.slice(0, 6).map((v) => this.gtp(v)).join(' ')})` : '';
-          return `variante posée · ${added.length} coups (${added.map((m) => `${m.color === 'B' ? 'N' : 'B'} ${this.gtp(m.v)}`).join(', ')})${cap} · trait ${colorName(this.s.position().toPlay)}`;
+          return `affiché ${this.s.ref} · ${this.s.fmtMoves(added)}${cap} · trait ${colorName(this.s.position().toPlay)}`;
         },
+      },
+      {
+        name: 'afficher',
+        description: 'Réaffiche une position de l\'arbre : « V2.3 » (3e pierre de V2), « V2 » (bout de V2) ou un numéro de coup de la partie.',
+        shape: { ref: z.string() },
+        run: async ({ ref }) => {
+          this.s.show(ref);
+          this.shown();
+          return `${this.s.describePosition()} · trait ${this.who(this.s.position().toPlay)}${this.s.marks.length ? ` · marques : ${this.s.marks.map((m) => `${this.gtp(m.v)} ${m.label ?? m.type}`).join(', ')}` : ''}`;
+        },
+      },
+      {
+        name: 'liste_variantes',
+        description: 'Arbre des variantes enregistrées pour cette partie (les tiennes et les essais de l\'utilisateur), y compris celles de conversations passées.',
+        shape: {},
+        run: async () => {
+          this.g();
+          return this.s.tree.ordered().map((r) => `coup ${r.n} · ${this.fmtRev(r)}`).join('\n') || 'aucune variante';
+        },
+      },
+      {
+        name: 'demontrer_statut',
+        description: 'Montre POURQUOI un groupe est mort (ou vivant) : calcule les tentatives sérieuses et la réfutation de chacune, et les ajoute à l\'arbre (V5a, V5b…). Part de la position affichée. Lent : 20 à 60 s. Les suites sont celles de KataGo : sérieuses, mais pas exhaustives.',
+        shape: { point: P, tentatives: z.number().int().min(1).max(6).optional().describe('nombre de tentatives (défaut 4)') },
+        run: async ({ point, tentatives }) => this.demonstrate(point, tentatives ?? 4),
       },
       {
         name: 'analyser',
@@ -307,19 +351,86 @@ export class Coach {
       },
       {
         name: 'etat_utilisateur',
-        description: 'Ce que l\'utilisateur a fait sur le goban : position affichée, variante d\'essai, point sélectionné.',
+        description: 'Ce que l\'utilisateur a fait sur le goban : position affichée (étiquette et coups de la variante), point sélectionné.',
         shape: {},
         run: async () => {
           const s = this.s;
           if (!s.game) return 'aucune partie ouverte';
-          const parts = [`coup ${s.n}/${s.total}`];
-          if (s.variation) parts.push(`variante ${s.variation.owner === 'user' ? 'de l\'utilisateur' : 'du coach'} : ${s.variation.moves.map((m) => `${m.color === 'B' ? 'N' : 'B'} ${this.gtp(m.v)}`).join(', ')}`);
+          const parts = [s.describePosition(), `partie de ${s.total} coups`];
           if (s.selected) parts.push(`point sélectionné ${this.gtp(s.selected)}`);
           parts.push(`mode essai ${s.essai ? 'actif' : 'inactif'}`);
           return parts.join(' · ');
         },
       },
     ];
+  }
+
+  /** Note la position comme montrée par le coach (référence jointe à sa réponse). */
+  private shown() { this.s.coachRef = this.s.ref; }
+
+  private fmtRev(r: Rev): string {
+    const s = this.s;
+    const moves = r.moves.length ? `${r.at ? `après ${r.parent}.${r.at} ` : ''}${s.fmtMoves(r.moves)}` : 'position annotée';
+    return `${r.id}${r.title ? ` « ${r.title} »` : ''} (${r.owner === 'user' ? this.cfg.ogsUser : 'coach'}) ${moves}`;
+  }
+
+  private async demonstrate(point: string, max: number): Promise<string> {
+    const s = this.s, g = this.g(), tree = s.tree;
+    const v = this.pt(point);
+    const base = s.position();
+    const sign = base.board.get(v);
+    if (!sign) return `${point} : point vide`;
+    const stones = base.board.getChain(v) as Vertex[];
+    let root = s.cur;
+    let info: Demo | undefined;
+    const out: { id: string; line: Line }[] = [];
+    const alive = () => { if (s.game !== g || s.tree !== tree) throw new Error('partie changée pendant le calcul'); };
+    const demo = new GroupDemo(this.kata, g, base, stones, { visits: this.cfg.katago.demoVisits, seconds: this.cfg.katago.demoSeconds });
+    await demo.run(max, (d) => {
+      alive();
+      info = d;
+      if (root.step === 0) {
+        // position annotée propre à cette démonstration ; la même, refaite, réutilise la sienne
+        const marks = stones.map((p) => ({ v: p, type: 'triangle' as const }));
+        const top = tree.revs.find((r) => !r.parent && r.n === root.n && !r.moves.length && JSON.stringify(r.marks[0]) === JSON.stringify(marks))
+          ?? tree.createTop(root.n, 'coach');
+        root = { n: root.n, rev: top.id, step: 0 };
+        tree.setMarks(root, marks);
+        if (top.titleBy !== 'user') { top.title = `${point} : ${d.status}`; top.titleBy = 'coach'; }
+      }
+      if (d.saving) {
+        const p = tree.add(root, [d.saving], 'coach', { child: true });
+        out.push({ id: p.rev!, line: { moves: [d.saving], outcome: 'vivant' } });
+      }
+      if (d.key) root = tree.add(root, [d.key], 'coach', { child: true });
+      tree.save();
+      s.changed();
+    }, (line) => {
+      alive();
+      const p = tree.add(root, line.moves, 'coach', { child: true });
+      out.push({ id: p.rev!, line });
+      tree.save();
+      s.changed();
+    });
+    const d = info!;
+    const tries = out.filter((o) => o.line.moves[0] !== d.saving);
+    // une branche conclue à l'inverse de l'estimation la met en doute : le verdict le dit, le titre aussi
+    const against = d.status === 'incertain' ? [] : tries.filter(({ line: { outcome: o } }) =>
+      o !== 'non conclu' && (o === 'vivant') !== (d.status === 'vivant'));
+    const verdict = against.length ? `douteux (estimation : ${d.status}, mais ${against.map((o) => o.id).join(', ')} montre le contraire)` : d.status;
+    const top = tree.get(root.rev!);
+    if (against.length && top && !top.moves.length && top.titleBy === 'coach') { top.title = `${point} : statut douteux`; tree.save(); }
+    s.show(root.rev ? `${root.rev}.${root.step}` : String(root.n));
+    this.shown();
+    const head = `${stones.length <= 4 ? stones.map((p) => this.gtp(p)).join('-') : `${stones.length} pierres`} (${colorName(d.color)}) : ${verdict}`;
+    return [
+      `${head} · affiché ${s.ref}`,
+      ...(d.key ? [`${colorName(d.key.color)} tue en ${this.gtp(d.key.v)} (${root.rev}) ; ensuite, tentatives de ${colorName(d.trying)} :`] : [`tentatives de ${colorName(d.trying)} :`]),
+      ...out.sort((x, y) => x.id.localeCompare(y.id)).map(({ id, line }) =>
+        `${id} : ${s.fmtMoves(line.moves)} → ${line.moves[0] === d.saving ? 'fait vivre' : line.outcome}`),
+      ...(tries.length ? [] : ['aucun coup possible près du groupe']),
+      '(montre une seule branche à la fois avec afficher ; tentatives sérieuses selon KataGo, pas toutes)',
+    ].join('\n');
   }
 
   describeCurrent(): string {

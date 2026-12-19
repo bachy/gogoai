@@ -4,7 +4,7 @@ import { type Color, type Vertex, toGtp } from '../shared/coords.js';
 
 export interface KMoveInfo {
   move: string; visits: number; order: number;
-  scoreLead: number; winrate: number; prior: number; pv: string[];
+  scoreLead: number; winrate: number; prior: number; pv: string[]; ownership?: number[];
 }
 export interface KRootInfo { scoreLead: number; winrate: number; visits: number; currentPlayer: Color }
 export interface KResponse {
@@ -22,6 +22,8 @@ export interface Query {
   maxVisits: number;
   includeOwnership?: boolean;
   priority?: number;
+  includeMovesOwnership?: boolean;
+  allowMoves?: { player: Color; moves: string[]; untilDepth: number }[];
 }
 
 /** Positions données en vertex → requête KataGo (coordonnées GTP). */

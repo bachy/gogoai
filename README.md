@@ -1,6 +1,6 @@
 # <img src="docs/icon.png" width="48" align="top" alt=""> gogoai
 
-Revue de parties de go en local : **chat avec Claude à gauche, goban à droite**.
+Revue de parties de go en local : **chat avec Claude à gauche, arbre des variantes au milieu, goban à droite**.
 Claude commente, pose des marques, joue des variantes et vérifie tout avec **KataGo en local**.
 L'IA passe par Claude Code (abonnement), sans clé API.
 
@@ -9,7 +9,10 @@ L'IA passe par Claude Code (abonnement), sans clé API.
 Le coach montre **un moment à la fois** : il affiche la position, marque ce dont il parle, pose une question
 et attend la réponse. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
 
-![Variante du coach : le 1 en K5 fait vivre le groupe et tue les deux pierres marquées d'une croix](docs/variante.webp)
+Chaque variante est **enregistrée dans l'arbre de la partie** avec une étiquette stable (V2, V2a…).
+Le coach les cite dans le chat ; un clic réaffiche la position exacte, même longtemps après.
+
+![L'arbre des variantes et les références cliquables du chat](docs/variante.webp)
 
 Sous le chat : joueurs, coup courant, navigation, mode essai et **courbe d'avance** cliquable.
 Le panneau « Parties » liste les dernières parties OGS et les **moments clés** calculés par le serveur
@@ -42,7 +45,7 @@ Développement :
 ```bash
 npm run dev                  # serveur (tsx watch, port 8787) + Vite (port 5173, proxy /ws)
 scripts/server.sh start|stop|restart   # serveur seul en arrière-plan (log : data/server.log)
-npm test                     # tests (coordonnées, SGF, règles, variantes, stats)
+npm test                     # tests (coordonnées, SGF, règles, arbre des variantes, démonstrations, stats)
 npm run typecheck
 ```
 
@@ -51,10 +54,17 @@ npm run typecheck
 - **Parties** : liste des dernières parties OGS de bhbh, ou ouverture par id/lien. L'analyse KataGo
   de toute la partie démarre en fond (≈ 10 min pour 260 coups, en cache ensuite) ; la courbe d'avance
   se remplit au fur et à mesure, les moments clés apparaissent à la fin.
-- **Navigation** : ← → (Maj : ±10), Origine/Fin, clic sur la courbe, numéro de coup.
+- **Navigation** : ← → dans la partie ou la variante affichée (Maj : ±10 coups), ↑ ↓ d'une variante à l'autre,
+  Origine/Fin, clic sur la courbe, numéro de coup. Les flèches marchent aussi dans la zone de message vide.
+- **Arbre** : les variantes du coach (bleu) et tes essais (vert), accrochés au coup d'où ils partent. « V2.3 » est la
+  position après la 3e pierre de V2. Une suite déjà jouée rouvre sa variante ; ✎ renomme, ✕ supprime ; un numéro
+  supprimé n'est jamais réutilisé. Enregistré dans `data/arbres/<id>.json`.
+- **« Pourquoi ce groupe est mort ? »** : le coach ajoute à l'arbre les tentatives sérieuses et leur réfutation
+  (15 à 45 s). Ce sont des estimations de KataGo, pas une preuve ; si une branche contredit l'estimation, le
+  statut est annoncé « douteux ».
 - **Clic sur le goban** : montre un point au coach (joint au message suivant).
-- **Essai** : un clic pose une pierre (variante personnelle) ; « Annuler un coup », « Retour à la partie », Échap.
-- Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · essai … · point montré …]`.
+- **Essai** : un clic pose une pierre (dans l'arbre) ; « Annuler un coup », « Retour à la partie », Échap.
+- Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · V2.3 … · point montré …]`.
 - **Stop** interrompt la réponse ; la conversation reprend ensuite (`--resume`). Une conversation par partie.
 
 ## Architecture
@@ -63,7 +73,9 @@ npm run typecheck
 Navigateur (Preact + Shudan) ──WebSocket /ws──┐
                                               ▼
               server/main.ts (Node, 127.0.0.1:8787)
-               ├─ session.ts   partie, coup courant, variante, marques → vue poussée au navigateur
+               ├─ session.ts   partie, position affichée, essais, marques → vue poussée au navigateur
+               ├─ tree.ts      arbre des variantes, étiquettes, enregistrement
+               ├─ demo.ts      tentatives et réfutations pour un groupe
                ├─ katago.ts    `katago analysis` (JSON lignes) ; analyse ponctuelle prioritaire :
                │               elle interrompt l'analyse de fond, qui reprend ensuite
                ├─ analysis.ts  analyse complète par paquets de 8 tours, cache data/analysis/
@@ -89,6 +101,7 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
 | `katago.model` | `katago/b18.bin.gz` | réseau (lien vers celui de KaTrain) |
 | `katago.fullVisits` | 100 | visites par tour, analyse de fond |
 | `katago.pointVisits` | 500 | visites, analyse ponctuelle (≈ 8 s) |
+| `katago.demoVisits` / `demoSeconds` | 120 / 45 | démonstration de statut : visites par position, durée maximale |
 | `claude.model` | opus | modèle du coach |
 
 ## KataGo sur cette machine (mesuré le 18/12/2026)
@@ -109,5 +122,5 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
 - `scripts/moments.ts <id>` : stats et moments clés d'une partie de test analysée.
 - `scripts/analyze-fixtures.ts` : analyse les parties de test.
 - `scripts/shot.ts sortie.png ["js"] [attente]` : capture de l'interface (Chromium headless, CDP).
-- `GOGOAI_DATA=/tmp/demo GOGOAI_PORT=8788` : instance séparée (dossier de données et port à part),
+- `GOGOAI_DATA=/tmp/demo GOGOAI_PORT=8788` (et `GOGOAI_DIST` pour un build à part) : instance séparée,
   utilisée pour les captures du README sans toucher à la vraie conversation.
