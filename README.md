@@ -6,8 +6,8 @@ L'IA passe par Claude Code (abonnement), sans clé API.
 
 ![Le coach montre le moment le plus coûteux de la partie : le groupe marqué de triangles et le point A](docs/revue.webp)
 
-Le coach montre **un moment à la fois** : il affiche la position, marque ce dont il parle, pose une question
-et attend la réponse. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
+Le coach montre **un moment à la fois** : il affiche la position, marque les pierres dont il parle, montre le bon coup
+et l'explique, sans devinettes. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
 
 Chaque variante est **enregistrée dans l'arbre de la partie** avec une étiquette stable (V2, V2a…).
 Le coach les cite dans le chat ; un clic réaffiche la position exacte, même longtemps après.
