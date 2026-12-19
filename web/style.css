@@ -145,9 +145,28 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; }
 .goban-box { height: 100%; padding: .6rem; display: flex; align-items: center; justify-content: center; }
 .goban-box.essai .shudan-goban { box-shadow: 0 0 0 3px #6fae7f99; }
+/* thème OGS de bhbh : goban « Plain », pierres noires « Night », blanches « Plain », ombre « mid ».
+   Valeurs reprises de la bibliothèque goban, (C) Online-Go.com, licence Apache 2.0. */
 .shudan-goban {
-  --shudan-board-border-color: #8a6531;
-  --shudan-board-background-color: #c99a52;
-  box-shadow: 0 6px 30px #00000080;
-  filter: brightness(.9) saturate(.9);
+  --shudan-board-border-width: 0px;
+  --shudan-board-background-color: #dcb35c;
+  --shudan-board-foreground-color: #000;
+  --shudan-black-foreground-color: #fff;
+  --shudan-white-foreground-color: #000;
 }
+.shudan-goban-image { background: var(--shudan-board-background-color); }
+.shudan-goban::after { display: none; }
+.shudan-coordx span, .shudan-coordy span { font-size: .34em; opacity: .75; }
+.shudan-vertex .shudan-stone { top: .03em; left: .03em; width: calc(100% - .06em); height: calc(100% - .06em); }
+.shudan-vertex:not(.shudan-sign_0) .shudan-stone::before {
+  inset: auto; left: calc(50% - .39em); top: calc(50% - .39em); width: 1.03em; height: 1.03em; box-shadow: none;
+  background: radial-gradient(closest-side, #482200, #482200cc 50%, #48220066 70%, #4822001a 90%, #48220000);
+}
+.shudan-stone-image.shudan-sign_1 { background-image: url('./stone-black.png'); }
+.shudan-stone-image.shudan-sign_-1 { background-image: url('./stone-white.svg'); }
+/* dernier coup : anneau */
+.shudan-vertex.shudan-marker_point.shudan-sign_1 .shudan-marker,
+.shudan-vertex.shudan-marker_point.shudan-sign_-1 .shudan-marker { fill: none; stroke-width: .075em; }
+.shudan-vertex.shudan-marker_point.shudan-sign_1 .shudan-marker { stroke: var(--shudan-black-foreground-color); }
+.shudan-vertex.shudan-marker_point.shudan-sign_-1 .shudan-marker { stroke: var(--shudan-white-foreground-color); }
+.shudan-vertex.shudan-marker_point .shudan-marker circle { r: .3px; }

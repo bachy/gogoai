@@ -4,7 +4,7 @@ Revue de parties de go en local : **chat avec Claude à gauche, arbre des varian
 Claude commente, pose des marques, joue des variantes et vérifie tout avec **KataGo en local**.
 L'IA passe par Claude Code (abonnement), sans clé API.
 
-![Le coach montre le moment le plus coûteux de la partie : le groupe marqué de triangles et le point A](docs/revue.webp)
+![Le coach montre le moment clé : la coupe en K5, avec les groupes marqués](docs/revue.webp)
 
 Le coach montre **un moment à la fois** : il affiche la position, marque les pierres dont il parle, montre le bon coup
 et l'explique, sans devinettes. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
@@ -115,6 +115,12 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
   72-104 K5 ignoré, 110-146 F16 ignoré et 141-151 G9/H8 ignoré (attendus du plan : 84-104, 118-141, 143-151).
   Tests dans `test/stats.test.ts`, analyses figées dans `test/fixtures/`. À 100 visites, KataGo rate parfois
   un point un tour donné : une séquence tolère un tour manquant (`ignoreMaxGap`).
+
+## Crédits
+
+Apparence du goban (fond « Plain », pierres noires « Night », blanches « Plain », ombre) : reprise de la bibliothèque
+[goban](https://github.com/online-go/goban) d'Online-Go.com, licence Apache 2.0. `web/stone-black.png` est un rendu de
+leur formule (texte de la licence : `licences/goban-apache-2.0.txt`), `web/stone-white.svg` et les ombres de `web/style.css` sont adaptés de leurs définitions.
 
 ## Scripts
 
