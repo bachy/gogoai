@@ -2,6 +2,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createInterface } from 'node:readline';
+import { shortArgs, type CoachBridge } from './bridge.js';
 
 export interface ClaudeOptions {
   bin: string;
@@ -16,7 +17,8 @@ export interface ClaudeOptions {
  * Événements : 'session' (id), 'delta' (texte), 'tool' (nom, résumé), 'tool-result' (texte),
  * 'end' ({ error?, cost? }), 'status' (texte, niveau), 'exit'.
  */
-export class ClaudeBridge extends EventEmitter {
+export class ClaudeBridge extends EventEmitter implements CoachBridge {
+  readonly engine = 'claude' as const;
   private proc: ChildProcessWithoutNullStreams | null = null;
   sessionId: string | undefined;
   busy = false;
@@ -136,14 +138,6 @@ export class ClaudeBridge extends EventEmitter {
         break;
     }
   }
-}
-
-function shortArgs(input: any): string {
-  if (!input || typeof input !== 'object') return '';
-  const s = Object.entries(input)
-    .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
-    .join(' ');
-  return s.length > 120 ? s.slice(0, 117) + '…' : s;
 }
 
 /** Environnement sans les variables d'une éventuelle session Claude Code parente (lancement depuis un terminal Claude). */

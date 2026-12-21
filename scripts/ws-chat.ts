@@ -11,9 +11,11 @@ ws.on('open', () => {
 });
 ws.on('message', (d) => {
   const m = JSON.parse(String(d));
-  if (m.type === 'chat-delta') process.stdout.write(m.text);
+  if (m.type === 'chat-start') process.stdout.write(`\n[${m.who}] `);
+  else if (m.type === 'chat-delta') process.stdout.write(m.text);
   else if (m.type === 'chat-tool') console.log(`\n  [outil] ${m.name} ${m.summary}`);
   else if (m.type === 'status' && m.text) console.log(`\n  [status ${m.level}] ${m.text}`);
-  else if (m.type === 'chat-end') { console.log(`\n[fin] ${m.error ?? ''} coût ${m.cost}`); if (sent) process.exit(0); }
+  else if (m.type === 'chat-end') console.log(`\n[fin ${m.who}] ${m.error ?? ''} coût ${m.cost}`);
+  else if (m.type === 'busy' && !m.busy && sent) process.exit(0);   // @tous : après le dernier coach
 });
-setTimeout(() => { console.log('\n[timeout]'); process.exit(1); }, 290000);
+setTimeout(() => { console.log('\n[timeout]'); process.exit(1); }, 720000);   // une revue de Vibe prend quelques minutes

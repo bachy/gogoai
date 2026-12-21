@@ -15,6 +15,8 @@
   --warn-bg: #3a2f1a;
   --err-bg: #3d211d;
   --info-bg: #1f2a36;
+  --claude: #d98a6a;   /* couleur de chaque coach dans le chat */
+  --vibe: #b79be0;
   font-family: 'Inter', 'Noto Sans', system-ui, sans-serif;
   font-size: 15px;
   color: var(--ink);
@@ -74,12 +76,33 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .msg.assistant code { background: var(--user); padding: 0 .25rem; border-radius: 3px; font-size: .9em; }
 .msg.tool { font-size: .85rem; color: var(--tool); font-family: ui-monospace, monospace; padding-left: .6rem; border-left: 2px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg.typing { color: var(--muted); animation: blink 1s infinite; }
+
+/* deux coaches : nom au changement d'interlocuteur, filet de couleur */
+.msg.assistant { padding-left: .6rem; border-left: 2px solid transparent; }
+.msg.assistant.claude { border-left-color: var(--claude); }
+.msg.assistant.vibe { border-left-color: var(--vibe); }
+.msg.tool.claude { border-left-color: color-mix(in srgb, var(--claude) 45%, var(--line)); }
+.msg.tool.vibe { border-left-color: color-mix(in srgb, var(--vibe) 45%, var(--line)); }
+.who { display: block; font-size: .78rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin-bottom: .1rem; }
+.who.claude, .name.claude { color: var(--claude); }
+.who.vibe, .name.vibe { color: var(--vibe); }
+.msg.typing.claude { color: var(--claude); } .msg.typing.vibe { color: var(--vibe); }
+.msg.user .to { display: block; font-size: .75rem; color: var(--muted); white-space: normal; }
 @keyframes blink { 50% { opacity: .3; } }
 
 .status { margin: 0 .8rem .4rem; padding: .35rem .6rem; border-radius: 6px; background: var(--info-bg); font-size: .88rem; cursor: pointer; }
 .status.warn { background: var(--warn-bg); } .status.error { background: var(--err-bg); }
 
 .composer { display: flex; gap: .5rem; padding: .6rem .8rem; border-top: 1px solid var(--line); align-items: flex-end; flex: none; }
+.composer .field { flex: 1; position: relative; display: flex; flex-direction: column; gap: .3rem; }
+.composer .dest { align-self: flex-start; padding: .1rem .5rem; font-size: .8rem; color: var(--muted); display: inline-flex; gap: .35rem; }
+.composer .dest:disabled { opacity: 1; cursor: default; border-style: dashed; }
+.composer .dest .name { font-weight: 600; }
+.mentions { position: absolute; bottom: 100%; left: 0; margin-bottom: .3rem; display: flex; flex-direction: column; min-width: 12rem;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: .25rem; z-index: 5; box-shadow: 0 4px 16px #0008; }
+.mention { border: none; background: none; text-align: left; padding: .3rem .5rem; display: flex; gap: .6rem; justify-content: space-between; }
+.mention.sel { background: var(--user); }
+.mention.claude { color: var(--claude); } .mention.vibe { color: var(--vibe); } .mention.tous { color: var(--ink); }
 .composer textarea { flex: 1; resize: none; font-size: 1.1rem; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; }
 .composer textarea:focus { outline: none; border-color: var(--accent); }
 .composer .stop { background: var(--err-bg); }

@@ -53,17 +53,24 @@ export interface GameItem {
 export type ServerMsg =
   | { type: 'view'; view: ViewState | null }
   | { type: 'games'; games: GameItem[] }
-  | { type: 'chat-start'; role: 'assistant' }
+  | { type: 'chat-start'; role: 'assistant'; who: CoachEngine }
   | { type: 'chat-delta'; text: string }
-  | { type: 'chat-tool'; name: string; summary: string }
-  | { type: 'chat-end'; error?: string; cost?: number; ref?: string }
-  | { type: 'chat-user'; text: string; ref?: string }
+  | { type: 'chat-tool'; name: string; summary: string; who?: CoachEngine }
+  | { type: 'chat-end'; error?: string; cost?: number; ref?: string; who: CoachEngine }
+  | { type: 'chat-user'; text: string; ref?: string; to: CoachEngine[] }
   | { type: 'chat-history'; items: ChatItem[] }
   | { type: 'status'; text: string; level?: 'info' | 'warn' | 'error' }
-  | { type: 'busy'; busy: boolean };
+  | { type: 'busy'; busy: boolean; who?: CoachEngine }
+  | { type: 'addressee'; who: CoachEngine };   // destinataire d'un message sans @
 
-/** ref : position affichée au moment du message (« 95 » ou « V2.3 »). */
-export type ChatItem = { role: 'user' | 'assistant' | 'tool'; text: string; ref?: string };
+export type CoachEngine = 'claude' | 'vibe';
+
+/**
+ * ref : position affichée au moment du message (« 95 » ou « V2.3 »).
+ * who : coach auteur d'une réponse ou d'un outil ; to : destinataires d'un message de l'utilisateur.
+ * Absents (historique d'avant les deux coaches) : Claude.
+ */
+export type ChatItem = { role: 'user' | 'assistant' | 'tool'; text: string; ref?: string; who?: CoachEngine; to?: CoachEngine[] };
 
 export type NavDir = 'start' | 'end';
 

@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { BoundedGoban, type Marker } from '@sabaki/shudan';
 import '@sabaki/shudan/css/goban.css';
 import './style.css';
-import type { ChatItem, ClientMsg, GameItem, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
+import type { ChatItem, ClientMsg, CoachEngine, GameItem, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
+import { author, ENGINE_NAME, mentions } from '../shared/route.js';
 import { findRefs } from '../shared/refs.js';
 import { fmtLoss, quality, QUALITY_NAMES } from '../shared/quality.js';
 import { fromGtp, signOf, type Color, type Sign, type Vertex } from '../shared/coords.js';
@@ -56,7 +57,8 @@ function App() {
   const [up, setUp] = useState(false);
   const [view, setView] = useState<ViewState | null>(null);
   const [chat, setChat] = useState<ChatItem[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<CoachEngine | false>(false);   // coach en train de répondre
+  const [addressee, setAddressee] = useState<CoachEngine>('claude'); // destinataire d'un message sans @
   const [statusMsg, setStatus] = useState<{ text: string; level?: string } | null>(null);
   const [games, setGames] = useState<GameItem[] | null>(null);
   const [panel, setPanel] = useState(false);
@@ -67,20 +69,21 @@ function App() {
         case 'view': setView(m.view); break;
         case 'games': setGames(m.games); break;
         case 'chat-history': setChat(m.items); break;
-        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text, ref: m.ref }]); break;
-        case 'chat-start': setChat((c) => [...c, { role: 'assistant', text: '' }]); break;
+        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text, ref: m.ref, to: m.to }]); break;
+        case 'chat-start': setChat((c) => [...c, { role: 'assistant', text: '', who: m.who }]); break;
         case 'chat-delta': setChat((c) => {
           const last = c[c.length - 1];
           if (last?.role !== 'assistant') return [...c, { role: 'assistant', text: m.text }];
           return [...c.slice(0, -1), { ...last, text: last.text + m.text }];
         }); break;
-        case 'chat-tool': setChat((c) => [...c, { role: 'tool', text: `${m.name} ${m.summary}` }]); break;
+        case 'chat-tool': setChat((c) => [...c, { role: 'tool', text: `${m.name} ${m.summary}`, who: m.who }]); break;
         case 'chat-end': setChat((c) => {
           const last = c[c.length - 1];
           const out = m.ref && last?.role === 'assistant' ? [...c.slice(0, -1), { ...last, ref: m.ref }] : c;
-          return m.error ? [...out, { role: 'tool', text: `⚠ ${m.error}` }] : out;
+          return m.error ? [...out, { role: 'tool', text: `⚠ ${m.error}`, who: m.who }] : out;
         }); break;
-        case 'busy': setBusy(m.busy); break;
+        case 'busy': setBusy(m.busy ? m.who ?? 'claude' : false); break;
+        case 'addressee': setAddressee(m.who); break;
         case 'status': setStatus(m.text ? { text: m.text, level: m.level } : null); break;
       }
     };
@@ -123,7 +126,7 @@ function App() {
         {panel && <GamesPanel games={games} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setPanel(false); }} onRefresh={() => { setGames(null); send({ type: 'list-games' }); }} />}
         <Chat items={chat} busy={busy} view={view} />
         {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
-        <Composer busy={busy} hasGame={!!view} />
+        <Composer busy={busy} hasGame={!!view} addressee={addressee} />
         {view && <Controls view={view} />}
       </section>
       {view && <TreePanel view={view} send={send} />}
@@ -176,7 +179,7 @@ function GamesPanel({ games, view, onOpen, onRefresh }: { games: GameItem[] | nu
   );
 }
 
-function Chat({ items, busy, view }: { items: ChatItem[]; busy: boolean; view: ViewState | null }) {
+function Chat({ items, busy, view }: { items: ChatItem[]; busy: CoachEngine | false; view: ViewState | null }) {
   const ids = new Set(view?.tree.map((r) => r.id));
   const known = (ref: string) => !!view && (/^\d/.test(ref) ? +ref <= view.game.total : ids.has(ref.split('.')[0]));
   const onClick = (e: MouseEvent) => {
@@ -192,35 +195,128 @@ function Chat({ items, busy, view }: { items: ChatItem[]; busy: boolean; view: V
   return (
     <div class="chat" ref={ref} onClick={onClick} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
       {items.length === 0 && <div class="hint center">Pose une question au coach. Exemple : « fais-moi la revue de cette partie ».</div>}
-      {items.map((it) =>
-        it.role === 'tool'
-          ? <div class="msg tool">{it.text}</div>
-          : <div class={'msg ' + it.role}>
-              {renderText(it.text, known)}
-              {it.ref && known(it.ref) && <button class="at" data-ref={it.ref} title="Revenir à la position de ce message">↪ {refLabel(it.ref)}</button>}
-            </div>)}
-      {busy && <div class="msg typing">…</div>}
+      {items.map((it, i) => {
+        if (it.role === 'tool') return <div class={'msg tool ' + author(it)}>{it.text}</div>;
+        const at = it.ref && known(it.ref) && <button class="at" data-ref={it.ref} title="Revenir à la position de ce message">↪ {refLabel(it.ref)}</button>;
+        if (it.role === 'user') return (
+          <div class="msg user">
+            {it.to && <span class="to">→ {it.to.map((e) => ENGINE_NAME[e]).join(' et ')}</span>}
+            {renderText(it.text, known)}{at}
+          </div>
+        );
+        const who = author(it);
+        return (
+          <div class={'msg assistant ' + who}>
+            {newSpeaker(items, i) && <span class={'who ' + who}>{ENGINE_NAME[who]}</span>}
+            {renderText(it.text, known)}{at}
+          </div>
+        );
+      })}
+      {busy && <div class={'msg typing ' + busy}>{ENGINE_NAME[busy]} …</div>}
     </div>
   );
 }
 
-function Composer({ busy, hasGame }: { busy: boolean; hasGame: boolean }) {
+/** Le nom du coach s'affiche à chaque changement d'interlocuteur. */
+function newSpeaker(items: ChatItem[], i: number): boolean {
+  for (let k = i - 1; k >= 0; k--) {
+    if (items[k].role === 'user') return true;
+    if (items[k].role === 'assistant') return author(items[k]) !== author(items[i]);
+  }
+  return true;
+}
+
+const MENTIONS = ['claude', 'vibe', 'tous'] as const;
+type Target = CoachEngine | 'tous';
+const TARGET_NAME: Record<Target, string> = { ...ENGINE_NAME, tous: 'Claude et Vibe' };
+
+/** Mot « @… » en cours de frappe juste avant le curseur. */
+function mentionAt(text: string, caret: number): { start: number; options: Target[] } | null {
+  const m = /(^|\s)@(\w*)$/.exec(text.slice(0, caret));
+  if (!m) return null;
+  const q = m[2].toLowerCase();
+  const options = MENTIONS.filter((o) => o.startsWith(q) && o !== q);
+  return options.length ? { start: caret - q.length - 1, options } : null;
+}
+
+function Composer({ busy, hasGame, addressee }: { busy: CoachEngine | false; hasGame: boolean; addressee: CoachEngine }) {
   const [text, setText] = useState('');
+  const [target, setTarget] = useState<Target | null>(null);   // choisi d'un clic, sinon le dernier interlocuteur
+  const [menu, setMenu] = useState<{ start: number; options: Target[]; sel: number } | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setTarget(null), [addressee]);
+
+  // destinataires tels que le serveur les comprendra
+  const chosen: Target = target ?? addressee;
+  const cited = mentions(text);
+  const mentioned = cited.length > 0;
+  const shown: CoachEngine[] = mentioned ? cited : chosen === 'tous' ? ['claude', 'vibe'] : [chosen];
+
   const submit = () => {
     const t = text.trim();
     if (!t || busy) return;
-    send({ type: 'chat', text: t });
-    setText('');
+    // destinataire choisi d'un clic : ajouté en mention si le message n'en a pas
+    send({ type: 'chat', text: !mentioned && target && target !== addressee ? `@${target} ${t}` : t });
+    setText(''); setMenu(null); setTarget(null);
   };
+  const cycle = () => {
+    const order: Target[] = ['claude', 'vibe', 'tous'];
+    setTarget(order[(order.indexOf(chosen) + 1) % order.length]);
+    area.current?.focus();
+  };
+  const pick = (o: Target) => {
+    if (!menu) return;
+    const caret = area.current?.selectionStart ?? text.length;
+    const next = text.slice(0, menu.start) + `@${o} ` + text.slice(caret);
+    setText(next); setMenu(null);
+    const pos = menu.start + o.length + 2;
+    requestAnimationFrame(() => area.current?.setSelectionRange(pos, pos));
+  };
+  const onInput = (e: Event) => {
+    const el = e.target as HTMLTextAreaElement;
+    setText(el.value);
+    const m = mentionAt(el.value, el.selectionStart);
+    setMenu(m ? { ...m, sel: 0 } : null);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (menu) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); e.stopPropagation();
+        const n = menu.options.length;
+        setMenu({ ...menu, sel: (menu.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(menu.options[menu.sel]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenu(null); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+  };
+
   return (
     <div class="composer">
-      <textarea
-        value={text}
-        placeholder={hasGame ? 'Message au coach (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)' : 'Message au coach…'}
-        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
-        rows={3}
-      />
+      <div class="field">
+        {menu && (
+          <div class="mentions">
+            {menu.options.map((o, k) => (
+              <button class={'mention ' + o + (k === menu.sel ? ' sel' : '')} onMouseDown={(e) => { e.preventDefault(); pick(o); }}>
+                @{o} <span class="muted">{TARGET_NAME[o]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <button class="dest" onClick={cycle} disabled={mentioned} title={mentioned ? 'Destinataire donné par les @ du message' : 'Changer de destinataire (ou écris @claude, @vibe, @tous)'}>
+          → {shown.map((e, k) => <>{k > 0 && '+'}<span class={'name ' + e}>{ENGINE_NAME[e]}</span></>)}
+        </button>
+        <textarea
+          ref={area}
+          value={text}
+          placeholder={hasGame ? 'Message (Entrée pour envoyer, Maj+Entrée pour aller à la ligne, @ pour choisir le coach)' : 'Message au coach… (@ pour choisir le coach)'}
+          onInput={onInput}
+          onKeyDown={onKeyDown}
+          onBlur={() => setMenu(null)}
+          rows={3}
+        />
+      </div>
       {busy ? <button class="stop" onClick={() => send({ type: 'stop' })}>Stop</button> : <button onClick={submit} disabled={!text.trim()}>Envoyer</button>}
     </div>
   );

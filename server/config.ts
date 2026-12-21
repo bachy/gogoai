@@ -17,9 +17,16 @@ const defaults = {
     demoVisits: 120,   // par position, pour demontrer_statut
     demoSeconds: 45,   // au-delà, les suites en cours s'arrêtent là
   },
+  coach: 'claude' as 'claude' | 'vibe',   // coach par défaut : premier message sans @, revue automatique
   claude: {
     bin: 'claude',
     model: 'opus',
+  },
+  vibe: {
+    bin: 'vibe',
+    model: 'mistral-5-0-flash',
+    maxTurns: 40,        // appels d'outils compris, par message
+    timeLimit: 600,      // secondes par message
   },
   minMoves: 30,        // parties trop courtes ignorées
 };

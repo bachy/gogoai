@@ -1,8 +1,8 @@
 # <img src="docs/icon.png" width="48" align="top" alt=""> gogoai
 
-Revue de parties de go en local : **chat avec Claude à gauche, arbre des variantes au milieu, goban à droite**.
-Claude commente, pose des marques, joue des variantes et vérifie tout avec **KataGo en local**.
-L'IA passe par Claude Code (abonnement), sans clé API.
+Revue de parties de go en local : **chat avec deux coaches à gauche, arbre des variantes au milieu, goban à droite**.
+Les coaches, **Claude** et **Vibe** (Mistral), commentent, posent des marques, jouent des variantes et vérifient tout
+avec **KataGo en local**. Les deux passent par leur CLI et un abonnement (Claude Code, Mistral Vibe), sans clé API.
 
 ![Le coach montre le moment clé : la coupe en K5, avec les groupes marqués](docs/revue.webp)
 
@@ -31,6 +31,7 @@ Raccourci dans le menu : `scripts/install-desktop.sh`.
 ## Installation
 
 Prérequis : Node 20+, `katago` (≥ 1.13, backend CUDA ou OpenCL), Chromium, Claude Code connecté à un abonnement.
+Pour le second coach : Mistral Vibe (≥ 3.2) connecté (`vibe --setup`) ; sans lui, seul `@vibe` échoue.
 
 ```bash
 npm install
@@ -55,6 +56,12 @@ npm run typecheck
   de toute la partie démarre en fond (≈ 10 min pour 260 coups, en cache ensuite) ; la courbe d'avance
   se remplit au fur et à mesure, les moments clés apparaissent à la fin
   et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
+- **Deux coaches** : `@claude …` ou `@vibe …` (aussi `@mistral`) choisit le coach, `@tous` fait répondre Claude
+  puis Vibe. Sans `@`, le message va au dernier coach interpellé. La pastille au-dessus du champ montre le
+  destinataire ; un clic passe de Claude à Vibe puis aux deux. Taper `@` propose les coaches (↑ ↓, Tab ou Entrée).
+  Chaque coach reçoit avant ton message ce qui s'est dit sans lui (tes messages, les réponses et les outils
+  de l'autre). Il peut donc donner son avis sur une variante de l'autre (« @vibe tu en penses quoi ? »).
+  Un seul répond à la fois. Vibe est plus lent : 2 à 3 minutes pour une revue, contre quelques secondes pour Claude.
 - **Navigation** : ↑ ↓ le long de la partie ou de la variante (Maj : ±10 coups), ← → d'une branche à l'autre, Origine/Fin,
   clic sur la courbe, numéro de coup. Les flèches marchent aussi dans la zone de message vide.
 - **Arbre** : tous les coups, une rangée par coup. La partie est à gauche, les variantes du coach (bleu) et tes essais
@@ -71,7 +78,8 @@ npm run typecheck
 - **Clic sur le goban** : montre un point au coach (joint au message suivant).
 - **Essai** : un clic pose une pierre (dans l'arbre) ; « Annuler un coup », « Retour à la partie », Échap.
 - Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · V2.3 … · point montré …]`.
-- **Stop** interrompt la réponse ; la conversation reprend ensuite (`--resume`). Une conversation par partie.
+- **Stop** interrompt la réponse (et le second coach d'un `@tous`) ; la conversation reprend ensuite (`--resume`).
+  Une conversation par partie, avec une session par coach.
 
 ## Architecture
 
@@ -90,13 +98,27 @@ Navigateur (Preact + Shudan) ──WebSocket /ws──┐
                ├─ ogs.ts       liste des parties + SGF (cache data/sgf/)
                ├─ tools.ts     outils du coach (réponses texte courtes)
                ├─ mcp.ts       serveur MCP HTTP intégré (/mcp, jeton Bearer)
-               └─ claude.ts    `claude -p` stream-json, un processus par partie
+               ├─ route.ts     (shared/) destinataires des @, échanges manqués par chaque coach
+               ├─ bridge.ts    interface commune des deux ponts
+               ├─ claude.ts    `claude -p` stream-json, un processus par partie
+               └─ vibe.ts      `vibe -p --output streaming`, un processus par message, `--resume`
 ```
 
 Le processus `claude` est isolé de la configuration de l'utilisateur :
 `--setting-sources ''` (ni CLAUDE.md, ni hooks, ni plugins), `--tools ''` (aucun outil intégré),
 `--strict-mcp-config` + seulement `mcp__goban__*`, `--permission-mode dontAsk`, dossier de travail vide
 `data/claude-cwd/`. Prompt du coach : `coach.md`.
+
+Vibe tourne avec un `VIBE_HOME` dédié, `data/vibe-home/`, réécrit à chaque démarrage (le jeton MCP change) :
+seul le serveur MCP `goban` y est déclaré, ta config `~/.vibe` n'est pas lue. L'authentification passe par le
+trousseau système. Options : `--enabled-tools 'goban_*'` (les outils s'appellent `mcp_goban.xxx`, mais c'est ce
+motif qui les retient), `--auto-approve`, `--system-prompt-file` (`coach.md` + `coach-vibe.md`, consignes
+propres à Vibe), dossier de travail vide `data/vibe-cwd/`. Le flux n'est pas lettre par lettre : le texte
+arrive par paragraphe. Vibe laisse des journaux en lecture seule dans `data/vibe-home/logs/`.
+
+Les sessions sont rangées dans `data/sessions.json` : `<partie>` pour Claude, `vibe:<partie>` pour Vibe.
+Chaque élément du chat (`data/chats/`) porte son auteur (`who`) ou ses destinataires (`to`) ; l'historique
+d'avant les deux coaches est attribué à Claude.
 
 ## Configuration
 
@@ -109,7 +131,10 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
 | `katago.fullVisits` | 100 | visites par tour, analyse de fond |
 | `katago.pointVisits` | 500 | visites, analyse ponctuelle (≈ 8 s) |
 | `katago.demoVisits` / `demoSeconds` | 120 / 45 | démonstration de statut : visites par position, durée maximale |
-| `claude.model` | opus | modèle du coach |
+| `coach` | claude | coach par défaut : premier message sans `@`, revue automatique |
+| `claude.model` | opus | modèle de Claude |
+| `vibe.model` | mistral-5-0-flash | modèle de Vibe |
+| `vibe.maxTurns` / `timeLimit` | 40 / 600 | par message : tours (appels d'outils compris), secondes |
 
 ## KataGo sur cette machine (mesuré le 18/12/2026)
 
@@ -131,7 +156,8 @@ leur formule (texte de la licence : `licences/goban-apache-2.0.txt`), `web/stone
 ## Scripts
 
 - `scripts/mcp-call.sh outil '{"arg":…}'` : appelle un outil MCP du serveur en marche.
-- `scripts/ws-chat.ts "message" [idPartie] [coup]` : envoie un message au coach et affiche le flux.
+- `scripts/ws-chat.ts "message" [idPartie] [coup]` : envoie un message au coach et affiche le flux
+  (`@vibe …` pour l'autre coach).
 - `scripts/moments.ts <id>` : stats et moments clés d'une partie de test analysée.
 - `scripts/analyze-fixtures.ts` : analyse les parties de test.
 - `scripts/shot.ts sortie.png ["js"] [attente]` : capture de l'interface (Chromium headless, CDP).
