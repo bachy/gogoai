@@ -8,6 +8,7 @@ import { loadConfig, ROOT } from './config.js';
 import { KataGo } from './katago.js';
 import { AnalysisStore } from './analysis.js';
 import { Ogs } from './ogs.js';
+import { Overlay } from './overlay.js';
 import { Session } from './session.js';
 import { Coach } from './tools.js';
 import { makeMcpHandler } from './mcp.js';
@@ -23,6 +24,7 @@ kata.ready.then(() => log('KataGo prêt')).catch((e) => { log(String(e)); status
 const store = new AnalysisStore(join(DATA, 'analysis'), kata, cfg.katago.model);
 const ogs = new Ogs(DATA, cfg.ogsId, cfg.ogsUser);
 const session = new Session(join(DATA, 'arbres'));
+new Overlay(session, kata, cfg.katago.boardVisits);
 const coach = new Coach(cfg, session, kata, store, ogs);
 
 // ---------- MCP ----------
@@ -159,6 +161,10 @@ async function onClient(ws: WebSocket, m: ClientMsg) {
         break;
       case 'goto': session.goTo(m.n); break;
       case 'click': session.userClick(m.v); break;
+      case 'overlay':
+        session.display = { ai: m.ai ?? session.display.ai, territory: m.territory ?? session.display.territory };
+        session.changed();
+        break;
       case 'essai': session.essai = m.on; session.changed(); break;
       case 'show': session.show(m.ref); break;
       case 'nav': session.nav(m.dir); break;
@@ -228,16 +234,17 @@ server.on('upgrade', (req, sock, head) => {
   });
 });
 
-// mémorise la dernière partie et le coup affiché, pour les rouvrir au prochain lancement
+// mémorise la dernière partie, le coup affiché et les options du goban, pour les retrouver au prochain lancement
 const lastFile = join(DATA, 'last.json');
 let lastSaved = '';
 session.on('view', () => {
   if (!session.game) return;
-  const cur = JSON.stringify({ id: session.game.id, n: session.n, ref: session.ref });
+  const cur = JSON.stringify({ id: session.game.id, n: session.n, ref: session.ref, display: session.display });
   if (cur !== lastSaved) { lastSaved = cur; writeFileSync(lastFile, cur); }
 });
 if (existsSync(lastFile)) {
   const last = JSON.parse(readFileSync(lastFile, 'utf8'));
+  Object.assign(session.display, last.display);
   coach.openGame(last.id).then(() => { switchChat(last.id); try { session.show(last.ref ?? String(last.n ?? 0)); } catch { session.goTo(last.n ?? 0); } }).catch((e) => log(`reprise : ${e.message}`));
 }
 

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import type Board from '@sabaki/go-board';
 import { type Color, type Vertex, toGtp, other, sameV } from '../shared/coords.js';
 import { type Game, type Move, boardsFor, play, toPlayAfter } from './game.js';
-import type { GameAnalysis } from './analysis.js';
+import type { GameAnalysis, TurnInfo } from './analysis.js';
+import { aiView } from './overlay.js';
 import type { KeyMoment } from './stats.js';
 import { Tree, type Mark, type Pos } from './tree.js';
 import type { NavDir, Owner, ViewState } from '../shared/protocol.js';
@@ -17,6 +18,10 @@ export class Session extends EventEmitter {
   tree = new Tree();
   cur: Pos = { n: 0, rev: null, step: 0 };
   essai = false;
+  /** Affichage de l'avis de KataGo sur le goban. */
+  display = { ai: true, territory: false };
+  /** Positions analysées à la demande (variantes, territoire), par suite de coups. */
+  private live = new Map<string, { info: TurnInfo; ownership?: number[] }>();
   analysis: GameAnalysis | null = null;
   analysisProgress = 0;
   moments: KeyMoment[] = [];
@@ -34,7 +39,7 @@ export class Session extends EventEmitter {
     this.tree = new Tree(this.treeDir && join(this.treeDir, `${g.id}.json`));
     this.cur = { n: g.moves.length, rev: null, step: 0 };
     this.analysis = null; this.analysisProgress = 0; this.moments = [];
-    this.pendingPoints = []; this.selected = null; this.essai = false;
+    this.pendingPoints = []; this.selected = null; this.essai = false; this.live.clear();
     this.changed();
   }
 
@@ -60,29 +65,13 @@ export class Session extends EventEmitter {
     if (p.rev) this.moveTo(p); else this.goTo(p.n);
   }
 
+  /** Début ou fin de la branche affichée ; le début d'une variante est le coup d'où elle part. */
   nav(dir: NavDir) {
     if (!this.game) return;
-    const { n, rev, step } = this.cur;
-    if (dir === 'up' || dir === 'down') {
-      // d'une variante à l'autre, dans l'ordre de l'arbre
-      const list = this.tree.ordered();
-      const i = list.findIndex((r) => r.id === rev);
-      const next = rev
-        ? list[dir === 'down' ? i + 1 : i - 1]
-        : dir === 'down' ? list.find((r) => r.n >= n) : list.filter((r) => r.n < n).at(-1);
-      if (next) this.moveTo({ n: next.n, rev: next.id, step: this.tree.end(next) });
-      return;
-    }
-    if (!rev) return this.goTo({ prev: n - 1, next: n + 1, start: 0, end: this.total }[dir]);
-    const r = this.tree.need(rev), end = this.tree.end(r);
-    if (dir === 'start') this.moveTo({ n, rev, step: 0 });
-    else if (dir === 'end') this.moveTo({ n, rev, step: end });
-    else if (dir === 'prev') { if (step > 0) this.moveTo({ n, rev, step: step - 1 }); else this.goTo(n - 1); }
-    else if (step < end) this.moveTo({ n, rev, step: step + 1 });
-    else {
-      const c = this.tree.children(rev).find((x) => x.at === step); // bout de branche : première suite
-      if (c) this.moveTo({ n, rev: c.id, step: step + 1 });
-    }
+    const { n, rev } = this.cur;
+    if (!rev) this.goTo(dir === 'start' ? 0 : this.total);
+    else if (dir === 'start') this.goTo(n);
+    else this.moveTo({ n, rev, step: this.tree.end(this.tree.need(rev)) });
   }
 
   /** Plateau, coups depuis le début (pour KataGo), trait et dernier coup d'une position (défaut : affichée). */
@@ -97,6 +86,35 @@ export class Session extends EventEmitter {
       moves.push(m); last = m; toPlay = other(m.color);
     }
     return { board, moves, toPlay, last };
+  }
+
+  // ---------- avis de KataGo ----------
+
+  keyOf(p: Pos): string { return this.position(p).moves.map((m) => m.color + (m.v ?? 'pass')).join(' '); }
+  private onTrunk(p: Pos) { return !p.rev || p.step === 0; }
+
+  infoAt(p: Pos): TurnInfo | null {
+    return (this.onTrunk(p) ? this.analysis?.turns[p.n] : null) ?? this.live.get(this.keyOf(p))?.info ?? null;
+  }
+  ownershipAt(p: Pos): number[] | null { return this.live.get(this.keyOf(p))?.ownership ?? null; }
+
+  remember(key: string, info: TurnInfo, ownership?: number[]) {
+    this.live.set(key, { info, ownership: ownership?.map((x) => Math.round(x * 100) / 100) ?? this.live.get(key)?.ownership });
+  }
+
+  /** Coup suivant sur la branche affichée (la partie, ou la variante). */
+  nextMove(): { move: Move; pos: Pos } | null {
+    const { n, rev, step } = this.cur;
+    const own = rev ? this.tree.line(rev)[step] : undefined;
+    if (own) return { move: own, pos: { n, rev, step: step + 1 } };
+    const move = this.onTrunk(this.cur) ? this.requireGame().moves[n] : undefined;
+    return move ? { move, pos: { n: n + 1, rev: null, step: 0 } } : null;
+  }
+
+  /** Position d'avant le dernier coup. */
+  before(p: Pos = this.cur): Pos | null {
+    if (!this.onTrunk(p)) return { ...p, step: p.step - 1 };
+    return p.n ? { n: p.n - 1, rev: null, step: 0 } : null;
   }
 
   /**
@@ -261,10 +279,12 @@ export class Session extends EventEmitter {
       : [];
     return {
       game: { id: g.id, black: g.black, white: g.white, result: g.result, userColor: g.userColor, total: g.moves.length, komi: g.komi, size: g.size },
+      moves: g.moves.map((m) => ({ color: m.color, p: toGtp(m.v, g.size) })),
       n: this.n,
       cursor: r ? { rev: r.id, step, end: this.tree.end(r), owner: this.tree.holder(r.id, step).owner, canUndo: this.canUndo() } : null,
       tree: this.tree.ordered().map((x) => ({
         id: x.id, parent: x.parent, depth: depth(x.parent), n: x.n, at: x.at, owner: x.owner, title: x.title,
+        start: !x.parent && (!x.moves.length || !!x.marks[0]?.length || this.tree.children(x.id).some((c) => c.at === 0)),
         moves: x.moves.map((m) => ({ color: m.color, p: toGtp(m.v, g.size) })),
       })),
       signMap: board.signMap,
@@ -276,6 +296,8 @@ export class Session extends EventEmitter {
       curve,
       analysisProgress: this.analysisProgress,
       moments: this.moments.map((m) => ({ n: m.n, label: m.streak ? `${m.streak.from}-${m.streak.to} ${m.streak.points.join('/')}` : `${m.n} ${m.move}`, loss: m.streak ? m.streak.loss : m.loss })),
+      show: this.display,
+      ai: this.display.ai || this.display.territory ? aiView(this) : null,
       essai: this.essai,
       selected: this.selected,
     };

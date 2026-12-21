@@ -1,90 +1,93 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { ClientMsg, RevView, ViewState } from '../shared/protocol.js';
+import { currentNode, graph } from '../shared/graph.js';
 
-/** Arbre vertical : le tronc est la partie, chaque variante est accrochée au coup d'où elle part. */
+const H = 25, LANE = 44, GUTTER = 32; // hauteur d'une rangée, largeur d'une colonne, marge des numéros
+const x = (lane: number) => GUTTER + lane * LANE + LANE / 2;
+const y = (row: number) => row * H + H / 2;
+
+/** Arbre complet : la partie à gauche, chaque variante dans sa colonne, en face des mêmes numéros de coup. */
 export function TreePanel({ view, send }: { view: ViewState; send: (m: ClientMsg) => void }) {
-  const [open, setOpen] = useState<Set<number>>(new Set()); // replis ouverts, par premier coup
-  useEffect(() => setOpen(new Set()), [view.game.id]);
   const box = useRef<HTMLDivElement>(null);
-  const cur = view.cursor;
-  useEffect(() => { box.current?.querySelector('.here')?.scrollIntoView({ block: 'nearest' }); }, [view.n, cur?.rev, cur?.step, view.tree.length]);
+  const nodes = useMemo(() => graph(view), [view]);
+  const here = currentNode(nodes, view);
+  const cur = nodes[here];
+  const path = new Set<number>(); // de la position affichée jusqu'au début de la partie
+  for (let i = here; i >= 0; i = nodes[i].parent) path.add(i);
+  const moments = new Map(view.moments.map((m) => [m.n, m]));
 
-  const byId = new Map(view.tree.map((r) => [r.id, r]));
-  // variante qui porte vraiment le pas affiché (le début d'une sous-variante appartient à son parent)
-  let holder = cur ? byId.get(cur.rev) : undefined;
-  while (cur && holder?.parent && cur.step <= holder.at) holder = byId.get(holder.parent);
-  const path = new Set<string>();
-  for (let r = cur ? byId.get(cur.rev) : undefined; r; r = r.parent ? byId.get(r.parent) : undefined) path.add(r.id);
+  // garde la position affichée visible, avec un peu de marge
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !cur) return;
+    const top = y(cur.row), left = x(cur.lane);
+    if (top < el.scrollTop + 4 * H || top > el.scrollTop + el.clientHeight - 4 * H) el.scrollTop = top - el.clientHeight / 2;
+    if (left < el.scrollLeft + GUTTER + LANE / 2 || left > el.scrollLeft + el.clientWidth - LANE) el.scrollLeft = left - el.clientWidth / 2;
+  }, [cur?.ref, cur?.lane, cur?.row, view.game.id]);
 
-  const moments = new Map(view.moments.map((m) => [Math.max(0, m.n - 1), m]));
-  const shown = new Set([0, view.game.total, view.n, ...moments.keys(), ...view.tree.map((r) => r.n)]);
-  const rows: preact.JSX.Element[] = [];
-  for (let n = 0; n <= view.game.total; n++) {
-    if (!shown.has(n)) {
-      let end = n;
-      while (end < view.game.total && !shown.has(end + 1)) end++;
-      if (!open.has(n)) {
-        rows.push(<button key={`f${n}`} class="fold" title="Déplier" onClick={() => setOpen(new Set([...open, n]))}>⋮ {end > n ? `${n} à ${end}` : n}</button>);
-        n = end;
-        continue;
-      }
-      for (let k = n; k <= end; k++) rows.push(<Turn key={`t${k}`} n={k} view={view} send={send} />);
-      n = end;
-      continue;
-    }
-    rows.push(<Turn key={`t${n}`} n={n} view={view} send={send} moment={moments.get(n)?.label} />);
-    for (const r of view.tree.filter((x) => x.n === n))
-      rows.push(<Branch key={r.id} r={r} view={view} send={send} here={holder?.id === r.id} onPath={path.has(r.id)} />);
-  }
+  const lanes = nodes.reduce((m, r) => Math.max(m, r.lane), 0) + 1;
+  const rows = nodes.reduce((m, r) => Math.max(m, r.row), 0) + 1;
+  const width = GUTTER + lanes * LANE + 4;
+  const edges = nodes.map((r, i) => {
+    if (r.parent < 0) return null;
+    const p = nodes[r.parent], x0 = x(p.lane), x1 = x(r.lane), y0 = y(p.row), y1 = y(r.row), mid = y0 + H / 2;
+    // un départ de branche passe entre deux rangées, pour ne traverser aucune pierre
+    const d = p.lane === r.lane ? `M${x0},${y0}V${y1}`
+      : r.row === p.row && r.lane === p.lane + 1 ? `M${x0},${y0}H${x1}`
+      : `M${x0},${y0}V${mid}H${x1}V${y1}`;
+    return { i, d, cls: (r.rev?.owner ?? '') + (path.has(i) ? ' on' : '') };
+  }).filter((e) => e !== null);
+  edges.sort((a, b) => +path.has(a.i) - +path.has(b.i)); // le chemin affiché par-dessus
+
   return (
-    <div class="tree" ref={box}>
-      {rows}
-      {view.tree.length === 0 && <div class="hint">Les variantes du coach et tes essais s'ajoutent ici.</div>}
+    <div class="tree">
+      <div class="scroll" ref={box}>
+        <div class="graph" style={{ width: `${width}px`, height: `${rows * H}px` }}>
+          {cur && <div class="band" style={{ top: `${cur.row * H}px`, height: `${H}px` }} />}
+          <svg width={width} height={rows * H}>
+            {edges.map((e) => <path key={e.i} d={e.d} class={e.cls} />)}
+          </svg>
+          {nodes.map((r, i) => (
+            <button key={r.ref} data-ref={r.ref}
+              class={'node ' + (r.move ? (r.move.color === 'B' ? 'b' : 'w') : 'pos') + (i === here ? ' here' : '') + (!r.rev && moments.has(r.row) ? ' key' : '')}
+              style={{ left: `${x(r.lane)}px`, top: `${y(r.row)}px` }}
+              title={r.rev ? `${r.ref}${r.rev.title ? ` · ${r.rev.title}` : ''}` : moments.has(r.row) ? `Moment clé : ${moments.get(r.row)!.label}` : `coup ${r.row}`}
+              onClick={() => send({ type: 'show', ref: r.ref })}>
+              {r.move ? r.move.p : r.rev ? '◆' : '·'}
+            </button>
+          ))}
+          {nodes.filter((r) => r.first).map((r) => (
+            <button key={`t${r.rev!.id}`} class={`tag ${r.rev!.owner}`} title={r.rev!.title}
+              style={{ left: `${x(r.lane)}px`, top: `${y(r.row - 1)}px` }}
+              onClick={() => send({ type: 'show', ref: r.ref })}>{r.rev!.id}</button>
+          ))}
+          <div class="gutter" style={{ width: `${GUTTER}px` }}>
+            {Array.from({ length: rows }, (_, n) => (
+              <div key={n} class={(cur?.row === n ? 'here' : '') + (moments.has(n) ? ' key' : '')} style={{ height: `${H}px`, lineHeight: `${H}px` }}>{n}</div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {cur?.rev ? <Detail r={cur.rev} view={view} send={send} />
+        : cur && moments.has(cur.row) && <div class="detail">Moment clé : {moments.get(cur.row)!.label} <span class="loss">−{Math.round(moments.get(cur.row)!.loss)}</span></div>}
     </div>
   );
 }
 
-function Turn({ n, view, send, moment }: { n: number; view: ViewState; send: (m: ClientMsg) => void; moment?: string }) {
-  const here = !view.cursor && view.n === n;
-  return (
-    <button class={'turn' + (here ? ' here' : '') + (moment ? ' key' : '')} title={moment ? `Moment clé : ${moment}` : undefined}
-      onClick={() => send({ type: 'goto', n })}>
-      {n === 0 ? 'début' : n === view.game.total ? `${n} · fin` : n}{moment && <span class="what">{moment}</span>}
-    </button>
-  );
-}
-
-function Branch({ r, view, send, here, onPath }: { r: RevView; view: ViewState; send: (m: ClientMsg) => void; here: boolean; onPath: boolean }) {
-  const step = view.cursor?.step ?? 0;
+/** Variante affichée : titre complet, renommer, supprimer. */
+function Detail({ r, view, send }: { r: RevView; view: ViewState; send: (m: ClientMsg) => void }) {
   const rename = () => {
     const t = prompt(`Titre de ${r.id}`, r.title ?? '');
     if (t !== null) send({ type: 'rename-rev', id: r.id, title: t });
   };
   const remove = () => {
-    const sub = view.tree.some((x) => x.parent === r.id) ? ' et ses sous-variantes' : '';
+    const sub = view.tree.some((c) => c.parent === r.id) ? ' et ses sous-variantes' : '';
     if (confirm(`Supprimer ${r.id}${sub} ?`)) send({ type: 'delete-rev', id: r.id });
   };
-  const summary = r.title ?? (r.moves.slice(0, 4).map((m) => m.p).join(' ') || 'position annotée');
   return (
-    <div class={`branch ${r.owner}` + (here ? ' here' : '') + (onPath ? ' path' : '')} style={{ marginLeft: `${0.9 + Math.min(r.depth, 4) * 0.7}rem` }}>
-      <div class="head">
-        <button class="name" title={`${r.id} · ${r.owner === 'user' ? 'essai' : 'coach'} · ${summary}`} onClick={() => send({ type: 'show', ref: r.id })}>
-          <b>{r.id}</b> {summary}
-        </button>
-        {here && <button class="act" title="Renommer" onClick={rename}>✎</button>}
-        {here && <button class="act" title="Supprimer" onClick={remove}>✕</button>}
-      </div>
-      {onPath && r.moves.length > 0 && (
-        <div class="steps">
-          {r.moves.map((m, i) => {
-            const k = r.at + i + 1;
-            return (
-              <button class={`step ${m.color === 'B' ? 'b' : 'w'}` + (here && step === k ? ' on' : '')} title={`${r.id}.${k}`}
-                onClick={() => send({ type: 'show', ref: `${r.id}.${k}` })}>{k} {m.p}</button>
-            );
-          })}
-        </div>
-      )}
+    <div class="detail">
+      <b class={r.owner}>{r.id}</b> {r.title ?? (r.owner === 'user' ? 'essai' : 'variante du coach')}
+      <div class="acts"><button onClick={rename}>Renommer</button><button onClick={remove}>Supprimer</button></div>
     </div>
   );
 }

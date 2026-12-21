@@ -13,6 +13,7 @@ const defaults = {
     config: 'katago/analysis.cfg',
     fullVisits: 100,   // analyse de fond, par tour
     pointVisits: 500,  // analyse ponctuelle
+    boardVisits: 200,  // variantes et territoire affichés sur le goban
     demoVisits: 120,   // par position, pour demontrer_statut
     demoSeconds: 45,   // au-delà, les suites en cours s'arrêtent là
   },

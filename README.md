@@ -55,11 +55,16 @@ npm run typecheck
   de toute la partie démarre en fond (≈ 10 min pour 260 coups, en cache ensuite) ; la courbe d'avance
   se remplit au fur et à mesure, les moments clés apparaissent à la fin
   et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
-- **Navigation** : ← → dans la partie ou la variante affichée (Maj : ±10 coups), ↑ ↓ d'une variante à l'autre,
-  Origine/Fin, clic sur la courbe, numéro de coup. Les flèches marchent aussi dans la zone de message vide.
-- **Arbre** : les variantes du coach (bleu) et tes essais (vert), accrochés au coup d'où ils partent. « V2.3 » est la
-  position après la 3e pierre de V2. Une suite déjà jouée rouvre sa variante ; ✎ renomme, ✕ supprime ; un numéro
-  supprimé n'est jamais réutilisé. Enregistré dans `data/arbres/<id>.json`.
+- **Navigation** : ↑ ↓ le long de la partie ou de la variante (Maj : ±10 coups), ← → d'une branche à l'autre, Origine/Fin,
+  clic sur la courbe, numéro de coup. Les flèches marchent aussi dans la zone de message vide.
+- **Arbre** : tous les coups, une rangée par coup. La partie est à gauche, les variantes du coach (bleu) et tes essais
+  (vert) sont en parallèle, une colonne chacun ; un clic affiche la position. « V2.3 » est la position après la 3e pierre
+  de V2. Une suite déjà jouée rouvre sa variante ; un numéro supprimé n'est jamais réutilisé. Enregistré dans
+  `data/arbres/<id>.json`.
+- **Coups IA** : les coups candidats de KataGo sur le goban, avec les points perdus par rapport au meilleur (bleu), du vert
+  au rouge. « joué » : le coup joué ensuite. Le dernier coup porte sa perte s'il a coûté 1,2 point ou plus. Survoler un
+  candidat montre la suite prévue. Dans une variante, l'analyse se fait à la demande (quelques secondes).
+- **Territoire** : qui contrôle quoi selon KataGo ; un carré sur une pierre signale une pierre morte.
 - **« Pourquoi ce groupe est mort ? »** : le coach ajoute à l'arbre les tentatives sérieuses et leur réfutation
   (15 à 45 s). Ce sont des estimations de KataGo, pas une preuve ; si une branche contredit l'estimation, le
   statut est annoncé « douteux ».
@@ -75,6 +80,7 @@ Navigateur (Preact + Shudan) ──WebSocket /ws──┐
                                               ▼
               server/main.ts (Node, 127.0.0.1:8787)
                ├─ session.ts   partie, position affichée, essais, marques → vue poussée au navigateur
+               ├─ overlay.ts   avis de KataGo affiché sur le goban
                ├─ tree.ts      arbre des variantes, étiquettes, enregistrement
                ├─ demo.ts      tentatives et réfutations pour un groupe
                ├─ katago.ts    `katago analysis` (JSON lignes) ; analyse ponctuelle prioritaire :
@@ -119,7 +125,7 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
 ## Crédits
 
 Apparence du goban (fond « Plain », pierres noires « Night », blanches « Plain », ombre) : reprise de la bibliothèque
-[goban](https://github.com/online-go/goban) d'Online-Go.com, licence Apache 2.0. `web/stone-black.png` est un rendu de
+[goban](https://github.com/online-go/goban) d'Online-Go.com, licence Apache 2.0, ainsi que les seuils de qualité des coups. `web/stone-black.png` est un rendu de
 leur formule (texte de la licence : `licences/goban-apache-2.0.txt`), `web/stone-white.svg` et les ombres de `web/style.css` sont adaptés de leurs définitions.
 
 ## Scripts

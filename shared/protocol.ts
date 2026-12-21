@@ -6,6 +6,7 @@ export type MarkerType = 'label' | 'triangle' | 'square' | 'cross' | 'circle';
 
 export interface ViewState {
   game: { id: string; black: string; white: string; result: string; userColor: Color | null; total: number; komi: number; size: number };
+  moves: { color: Color; p: string }[]; // coups de la partie
   n: number;
   /** Variante affichée (null : la partie elle-même). */
   cursor: { rev: string; step: number; end: number; owner: Owner; canUndo: boolean } | null;
@@ -19,8 +20,19 @@ export interface ViewState {
   curve: (number | null)[];      // avance de l'utilisateur (ou de Noir) par coup
   analysisProgress: number;      // 0..1
   moments: { n: number; label: string; loss: number }[];
+  show: { ai: boolean; territory: boolean };
+  ai: AiView | null;             // null : affichage coupé
   essai: boolean;
   selected: Vertex | null;
+}
+
+/** Avis de KataGo sur la position affichée ; les pertes sont en points, positives, pour le joueur concerné. */
+export interface AiView {
+  ready: boolean;                // false : analyse en cours
+  cands: { v: Vertex; loss: number; best: boolean; pv: string[] }[];
+  played: { v: Vertex; loss: number | null } | null; // coup joué ensuite
+  last: { v: Vertex; loss: number } | null;          // dernier coup posé
+  ownership: number[] | null;    // par intersection, de -1 (Blanc) à 1 (Noir)
 }
 
 /** Une variante de l'arbre, dans l'ordre d'affichage. */
@@ -29,6 +41,7 @@ export interface RevView {
   n: number;                      // coup de la partie d'où elle part
   at: number;                     // ses coups propres portent les numéros at+1, at+2…
   moves: { color: Color; p: string }[];
+  start: boolean;                 // son point de départ est une position à part (annotée)
   owner: Owner; title?: string;
 }
 
@@ -52,7 +65,7 @@ export type ServerMsg =
 /** ref : position affichée au moment du message (« 95 » ou « V2.3 »). */
 export type ChatItem = { role: 'user' | 'assistant' | 'tool'; text: string; ref?: string };
 
-export type NavDir = 'prev' | 'next' | 'start' | 'end' | 'up' | 'down';
+export type NavDir = 'start' | 'end';
 
 export type ClientMsg =
   | { type: 'hello' }
@@ -65,6 +78,7 @@ export type ClientMsg =
   | { type: 'delete-rev'; id: string }
   | { type: 'click'; v: Vertex }
   | { type: 'essai'; on: boolean }
+  | { type: 'overlay'; ai?: boolean; territory?: boolean }
   | { type: 'undo' }
   | { type: 'back-to-game' }
   | { type: 'clear-marks' }

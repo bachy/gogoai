@@ -5,6 +5,9 @@ import '@sabaki/shudan/css/goban.css';
 import './style.css';
 import type { ChatItem, ClientMsg, GameItem, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
 import { findRefs } from '../shared/refs.js';
+import { fmtLoss, quality, QUALITY_NAMES } from '../shared/quality.js';
+import { fromGtp, signOf, type Color, type Sign, type Vertex } from '../shared/coords.js';
+import { currentNode, graph, neighbour, type Dir } from '../shared/graph.js';
 import { TreePanel } from './tree.js';
 
 // ---------- connexion ----------
@@ -20,6 +23,13 @@ function connect(onState: (up: boolean) => void) {
 }
 function send(m: ClientMsg) {
   if (ws?.readyState === 1) ws.send(JSON.stringify(m)); else queue.push(m);
+}
+
+/** Va à la position voisine dans l'arbre. */
+function move(view: ViewState, dir: Dir) {
+  const nodes = graph(view);
+  const to = neighbour(nodes, currentNode(nodes, view), dir);
+  if (to) send({ type: 'show', ref: to.ref });
 }
 
 // ---------- rendu léger du texte de Claude ----------
@@ -79,18 +89,20 @@ function App() {
     return () => { listeners.delete(l); };
   }, []);
 
-  // clavier : ← → avancer, ↑ ↓ changer de variante ; aussi depuis la zone de message quand elle est vide
-  useEffect(() => {
-    const keys: Record<string, NavDir> = { ArrowLeft: 'prev', ArrowRight: 'next', ArrowUp: 'up', ArrowDown: 'down', Home: 'start', End: 'end' };
+  // clavier : ↑ ↓ suivre la branche, ← → changer de branche ; aussi depuis la zone de message quand elle est vide
+  // (useLayoutEffect : une touche rapide ne doit pas partir de la position précédente)
+  useLayoutEffect(() => {
+    const keys: Record<string, Dir> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
     const h = (e: KeyboardEvent) => {
       const field = (e.target as HTMLElement).closest('textarea, input') as HTMLTextAreaElement | null;
       if (!view || e.ctrlKey || e.altKey || e.metaKey || (field && (field.tagName === 'INPUT' || field.value))) return;
       if (e.key === 'Escape') return send({ type: 'back-to-game' });
       const dir = keys[e.key];
-      if (!dir) return;
+      if (!dir && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault();
-      if (e.shiftKey && (dir === 'prev' || dir === 'next')) send({ type: 'goto', n: view.n + (dir === 'next' ? 10 : -10) });
-      else send({ type: 'nav', dir });
+      if (!dir) send({ type: 'nav', dir: e.key === 'Home' ? 'start' : 'end' });
+      else if (e.shiftKey && (dir === 'up' || dir === 'down')) send({ type: 'goto', n: view.n + (dir === 'down' ? 10 : -10) });
+      else move(view, dir);
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -225,8 +237,56 @@ function Board({ view }: { view: ViewState }) {
   }, []);
 
   const N = view.game.size;
+  const grid = <T,>(fill: T): T[][] => Array.from({ length: N }, () => Array(N).fill(fill));
+  const ai = view.ai;
+
+  // survol d'un coup candidat : la suite prévue par KataGo, pierres numérotées
+  const [hover, setHover] = useState<string | null>(null);
+  const preview = useMemo(() => {
+    const c = view.show.ai && !view.essai ? ai?.cands.find((c) => String(c.v) === hover) : undefined;
+    if (!c) return null;
+    const signMap = view.signMap.map((r) => [...r]), markers = grid<Marker | null>(null), stones: Vertex[] = [];
+    let color: Color = view.toPlay;
+    c.pv.forEach((p, i) => {
+      const v = fromGtp(p, N);
+      if (v && !signMap[v[1]][v[0]]) {
+        signMap[v[1]][v[0]] = signOf(color) as Sign;
+        markers[v[1]][v[0]] = { type: 'label', label: String(i + 1) };
+        stones.push(v);
+      }
+      color = color === 'B' ? 'W' : 'B';
+    });
+    return { signMap, markers, stones };
+  }, [view, hover]);
+
+  // avis de KataGo. Codes lus par style.css : unité = qualité (9 meilleur, 0 inconnue), +10 coup joué ensuite, +20 dernier coup
+  const heatMap = useMemo(() => {
+    if (!view.show.ai || !ai || preview) return undefined;
+    const m = grid<{ strength: number; text: string } | null>(null);
+    const marked = new Set(view.markers.map((k) => String(k.v)));
+    const put = (v: Vertex, strength: number, text: string) => { m[v[1]][v[0]] = { strength, text }; };
+    const p = ai.played;
+    for (const c of ai.cands) if (!marked.has(String(c.v))) put(c.v, c.best ? 9 : quality(c.loss), fmtLoss(c.loss));
+    if (p && !marked.has(String(p.v))) {
+      const best = ai.cands.some((c) => c.best && String(c.v) === String(p.v));
+      put(p.v, 10 + (best ? 9 : p.loss === null ? 0 : quality(p.loss)), 'joué' + (p.loss === null ? '' : `\n${fmtLoss(p.loss)}`));
+    }
+    if (ai.last && quality(ai.last.loss) >= 4) put(ai.last.v, 20 + quality(ai.last.loss), fmtLoss(ai.last.loss));
+    return m;
+  }, [view, preview]);
+
+  // territoire : rien sur une pierre qui reste à son propriétaire, un carré sur une pierre morte
+  const paintMap = useMemo(() => {
+    const own = view.show.territory && !preview ? ai?.ownership : null;
+    if (!own) return undefined;
+    return view.signMap.map((row, y) => row.map((s, x) => {
+      const o = own[y * N + x];
+      return Math.abs(o) < 0.2 || s === Math.sign(o) ? 0 : o;
+    }));
+  }, [view, preview]);
+
   const markerMap = useMemo(() => {
-    const m: (Marker | null)[][] = Array.from({ length: N }, () => Array(N).fill(null));
+    const m = grid<Marker | null>(null);
     if (view.lastMove) m[view.lastMove[1]][view.lastMove[0]] = { type: 'point' };
     for (const k of view.markers) m[k.v[1]][k.v[0]] = { type: k.type, label: k.label ?? null };
     return m;
@@ -240,8 +300,13 @@ function Board({ view }: { view: ViewState }) {
         maxHeight={size.h}
         maxVertexSize={120}
         showCoordinates
-        signMap={view.signMap}
-        markerMap={markerMap}
+        signMap={preview?.signMap ?? view.signMap}
+        markerMap={preview?.markers ?? markerMap}
+        dimmedVertices={preview?.stones}
+        heatMap={heatMap}
+        paintMap={paintMap}
+        onVertexMouseEnter={(_e, v) => setHover(String(v))}
+        onVertexMouseLeave={() => setHover(null)}
         selectedVertices={selected}
         fuzzyStonePlacement={false}
         animateStonePlacement={false}
@@ -269,19 +334,27 @@ function Controls({ view }: { view: ViewState }) {
         <span>coup <b>{view.n}</b>/{g.total}{cur && <> · <b>{cur.rev}.{cur.step}</b>/{cur.end} ({cur.owner === 'user' ? 'essai' : 'coach'})</>}</span>
         <span>trait <span class={'stone ' + (view.toPlay === 'B' ? 'b' : 'w')} /></span>
         <span class="grow" />
+        {view.show.ai && view.ai?.last && quality(view.ai.last.loss) >= 4 && <span class={`q q${quality(view.ai.last.loss)}`}>{QUALITY_NAMES[quality(view.ai.last.loss)]} {fmtLoss(view.ai.last.loss)}</span>}
+        {view.analysisProgress === 1 && view.show.ai && view.ai && !view.ai.ready && <span class="muted">KataGo réfléchit…</span>}
         {view.analysisProgress < 1 && <span class="muted">analyse {Math.round(view.analysisProgress * 100)} %</span>}
       </div>
       <div class="nav">
         <button title="Début (Origine)" onClick={nav('start')}>⏮</button>
-        <button title="-10 (Maj+←)" onClick={() => send({ type: 'goto', n: view.n - 10 })}>«</button>
-        <button title="Précédent (←)" onClick={nav('prev')}>◀</button>
+        <button title="-10 (Maj+↑)" onClick={() => send({ type: 'goto', n: view.n - 10 })}>«</button>
+        <button title="Précédent (↑)" onClick={() => move(view, 'up')}>◀</button>
         <MoveInput n={view.n} total={g.total} />
-        <button title="Suivant (→)" onClick={nav('next')}>▶</button>
-        <button title="+10 (Maj+→)" onClick={() => send({ type: 'goto', n: view.n + 10 })}>»</button>
+        <button title="Suivant (↓)" onClick={() => move(view, 'down')}>▶</button>
+        <button title="+10 (Maj+↓)" onClick={() => send({ type: 'goto', n: view.n + 10 })}>»</button>
         <button title="Fin" onClick={nav('end')}>⏭</button>
         <span class="sep" />
         <label class={'toggle' + (view.essai ? ' on' : '')} title="Mode essai : un clic pose une pierre (sinon un clic montre un point au coach)">
           <input type="checkbox" checked={view.essai} onChange={(e) => send({ type: 'essai', on: (e.target as HTMLInputElement).checked })} /> Essai
+        </label>
+        <label class={'toggle' + (view.show.ai ? ' on' : '')} title={'Coups de KataGo, avec les points perdus.\nBleu : le meilleur ; vert : bon ; jaune : imprécision ; orange : erreur ; rouge : gaffe.\nSurvole un coup pour voir la suite prévue.'}>
+          <input type="checkbox" checked={view.show.ai} onChange={(e) => send({ type: 'overlay', ai: (e.target as HTMLInputElement).checked })} /> Coups IA
+        </label>
+        <label class={'toggle' + (view.show.territory ? ' on' : '')} title="Territoire estimé par KataGo ; un carré sur une pierre : elle est morte">
+          <input type="checkbox" checked={view.show.territory} onChange={(e) => send({ type: 'overlay', territory: (e.target as HTMLInputElement).checked })} /> Territoire
         </label>
       </div>
       {cur && (

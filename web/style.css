@@ -36,7 +36,7 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* le goban prend un carré de la hauteur de la fenêtre ; le chat prend le reste */
-.app { display: grid; grid-template-columns: minmax(360px, 1fr) 215px minmax(0, 100vh); height: 100%; }
+.app { display: grid; grid-template-columns: minmax(360px, 1fr) 280px minmax(0, 100vh); height: 100%; }
 .app.no-tree { grid-template-columns: minmax(360px, 34%) 1fr; }
 .grow { flex: 1; }
 .muted { color: var(--muted); }
@@ -115,30 +115,34 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .msg .at:hover { color: var(--accent); }
 .msg.user .at { margin-left: auto; }
 
-/* ----- arbre des variantes, entre le chat et le goban ----- */
-.tree { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: .6rem .5rem; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-.tree > * { flex: none; }
-.tree button { background: none; border: none; text-align: left; }
-.turn, .fold { position: relative; padding: .12rem .3rem .12rem 1.1rem; font-size: .85rem; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tree .fold { color: var(--muted); font-size: .78rem; }
-/* tronc : la partie */
-.turn::before, .fold::before { content: ''; position: absolute; left: .4rem; top: 0; bottom: 0; border-left: 2px solid var(--line); }
-.fold::before { border-left-style: dotted; }
-.turn::after { content: ''; position: absolute; left: calc(.4rem - 3px); top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-.turn.key::after { background: var(--bad); }
-.turn .what { color: var(--muted); margin-left: .4rem; font-size: .78rem; }
-.tree .turn.here { background: var(--user); color: var(--accent); font-weight: 600; }
-.branch { border-left: 2px solid #5b7fa3; padding: .1rem 0 .1rem .35rem; margin: .1rem 0; border-radius: 0 4px 4px 0; }
-.branch.user { border-left-color: var(--good); }
-.branch.here { background: var(--user); }
-.branch .head { display: flex; align-items: flex-start; }
-.branch .name { flex: 1; min-width: 0; padding: .1rem .15rem; font-size: .85rem; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.branch.here .name b { color: var(--accent); }
-.branch .act { padding: .1rem .25rem; font-size: .8rem; color: var(--muted); }
-.branch .steps { display: flex; flex-wrap: wrap; gap: 3px; padding: .15rem .1rem .2rem; }
-.tree .step { font-size: .75rem; padding: .05rem .35rem; border-radius: 9px; border: 1px solid transparent; }
-.tree .step.b { background: #0c0c0c; color: #eee; } .tree .step.w { background: #d9d6cf; color: #111; }
-.tree .step.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* ----- arbre complet, entre le chat et le goban : une rangée par coup, une colonne par branche ----- */
+.tree { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
+.tree .scroll { flex: 1; min-height: 0; overflow: auto; }
+.tree .graph { position: relative; min-width: 100%; }
+.tree .band { position: absolute; left: 0; right: 0; background: var(--raised); }
+.tree svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+.tree svg path { fill: none; stroke: #6b6558; stroke-width: 2; stroke-linejoin: round; }
+.tree svg path.coach { stroke: #5b8fc4; } .tree svg path.user { stroke: var(--good); }
+.tree svg path.on { stroke: var(--accent); stroke-width: 3; }
+.tree .node, .tree .tag { position: absolute; transform: translate(-50%, -50%); text-align: center; line-height: 1; }
+.tree .node { width: 36px; height: 19px; padding: 0; border-radius: 10px; font-size: .76rem; font-weight: 600; }
+.tree .node.b { background: #0c0c0c; color: #f2f2f2; border: 1px solid #7d766a; }
+.tree .node.w { background: #f2f2f2; color: #111; border: 1px solid #f2f2f2; }
+.tree .node.pos { width: 22px; color: var(--muted); }
+.tree .node.key { box-shadow: 0 0 0 2px var(--bad); }
+.tree .node:hover { border-color: var(--accent); }
+.tree .node.here { box-shadow: 0 0 0 3px var(--accent); }
+.tree .tag { padding: .1rem .3rem; border: none; border-radius: 4px; font-size: .74rem; font-weight: 700; color: #10151b; background: #7fb0e0; }
+.tree .tag.user { background: var(--good); }
+.tree .gutter { position: sticky; left: 0; z-index: 1; background: var(--panel); border-right: 1px solid var(--line); color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; }
+.tree .gutter div { padding-right: .4rem; }
+.tree .gutter .key { color: var(--bad); font-weight: 700; }
+.tree .gutter .here { background: #4a3920; color: var(--ink); font-weight: 700; }
+.tree .detail { flex: none; padding: .5rem .6rem; border-top: 1px solid var(--line); font-size: .88rem; }
+.tree .detail b.coach { color: #7fb0e0; } .tree .detail b.user { color: var(--good); }
+.tree .detail .loss { color: var(--bad); }
+.tree .detail .acts { display: flex; gap: .3rem; margin-top: .4rem; }
+.tree .detail .acts button { font-size: .8rem; padding: .15rem .5rem; }
 
 /* ----- colonne droite : le goban, toute la place ----- */
 .right { min-width: 0; min-height: 0; background: var(--bg); }
@@ -170,3 +174,33 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .shudan-vertex.shudan-marker_point.shudan-sign_1 .shudan-marker { stroke: var(--shudan-black-foreground-color); }
 .shudan-vertex.shudan-marker_point.shudan-sign_-1 .shudan-marker { stroke: var(--shudan-white-foreground-color); }
 .shudan-vertex.shudan-marker_point .shudan-marker circle { r: .3px; }
+
+/* avis de KataGo sur le goban, codes de couleur à la manière d'OGS (voir Board dans main.tsx) */
+:root { --q0: #8a8a8a; --q1: #1d9a86; --q2: #2fa84f; --q3: #7fb43a; --q4: #e0b400; --q5: #ea7317; --q6: #d92b2b; --q9: #0082ff; }
+.shudan-heat_0, .shudan-heat_10, .shudan-heat_20, .q0 { --q: var(--q0); }
+.shudan-heat_1, .shudan-heat_11, .shudan-heat_21, .q1 { --q: var(--q1); }
+.shudan-heat_2, .shudan-heat_12, .shudan-heat_22, .q2 { --q: var(--q2); }
+.shudan-heat_3, .shudan-heat_13, .shudan-heat_23, .q3 { --q: var(--q3); }
+.shudan-heat_4, .shudan-heat_14, .shudan-heat_24, .q4 { --q: var(--q4); }
+.shudan-heat_5, .shudan-heat_15, .shudan-heat_25, .q5 { --q: var(--q5); }
+.shudan-heat_6, .shudan-heat_16, .shudan-heat_26, .q6 { --q: var(--q6); }
+.shudan-heat_9, .shudan-heat_19, .shudan-heat_29, .q9 { --q: var(--q9); }
+.q { color: var(--q); font-weight: 700; }
+.shudan-vertex[class*='shudan-heat_'] .shudan-heat {
+  top: 0; left: 0; margin: .06em; width: calc(100% - .12em); height: calc(100% - .12em); box-sizing: border-box; border-radius: 50%;
+  background: color-mix(in srgb, var(--q) 72%, transparent); border: .06em solid var(--q); box-shadow: none; opacity: 1; transition: none;
+}
+.shudan-vertex[class*='shudan-heat_'] .shudan-heatlabel { font-size: .36em; font-weight: 700; line-height: 1.05; opacity: 1; color: #fff; text-shadow: 0 0 .25em #000, 0 0 .1em #000; overflow: visible; }
+/* coup joué ensuite : double anneau */
+.shudan-vertex[class*='shudan-heat_1'] .shudan-heatlabel { font-size: .31em; }
+.shudan-vertex.shudan-heat_1 .shudan-heatlabel { font-size: .36em; }
+.shudan-vertex[class*='shudan-heat_1']:not(.shudan-heat_1) .shudan-heat { border-width: .05em; border-color: #fff; outline: .06em solid #000; }
+/* dernier coup : étiquette au coin de la pierre */
+.shudan-vertex[class*='shudan-heat_2']:not(.shudan-heat_2) .shudan-heat { display: none; }
+.shudan-vertex[class*='shudan-heat_2']:not(.shudan-heat_2) .shudan-heatlabel { left: 92%; top: 8%; font-size: .32em; padding: .12em .35em; border-radius: .6em; background: var(--q); text-shadow: none; box-shadow: 0 0 0 .1em #fff; }
+.shudan-vertex.shudan-heat_24 .shudan-heatlabel { color: #221a00; }
+/* territoire : petits carrés, plus opaques quand KataGo est plus sûr */
+.shudan-vertex .shudan-paint::before { inset: .32em; border-radius: 0 !important; box-shadow: none; opacity: calc(var(--shudan-paint-opacity) * 1.8); }
+.shudan-vertex[class*='shudan-heat_'] .shudan-paint { display: none; }
+/* suite prévue, au survol d'un coup candidat */
+.shudan-vertex:not(.shudan-sign_0).shudan-dimmed .shudan-stone { opacity: .82; }

@@ -122,7 +122,7 @@ describe('session et variantes', () => {
     expect(s.view()!.markers.map((m) => m.label)).toEqual(['1', '2']);
     s.undo(); // un coup du coach ne s'annule pas
     expect(s.ref).toBe('V1.2');
-    s.nav('prev');
+    s.show('V1.1');
     s.essai = true;
     s.userClick(fromGtp('B1')!);
     expect(s.ref).toBe('V1a.2'); // l'essai bifurque, V1 reste intacte
@@ -169,7 +169,7 @@ describe('session et variantes', () => {
     s.clearMarks();
     expect(s.ref).toBe('50');
   });
-  it('navigation : pas à pas, sous-variante en bout de branche, d\'une variante à l\'autre', () => {
+  it('navigation : ordre de l\'arbre, début et fin de branche', () => {
     const s = at(100);
     s.playVariation(pts('A1', 'A2'), 'coach');
     s.playVariation(pts('B1'), 'user', { from: 'affiche' });
@@ -177,10 +177,10 @@ describe('session et variantes', () => {
     s.goTo(40);
     s.playVariation(pts('A1'), 'coach');
     expect(s.tree.ordered().map((r) => r.id)).toEqual(['V2', 'V1', 'V1a']);
-    s.nav('down'); expect(s.ref).toBe('V1.2');
-    s.nav('next'); expect(s.ref).toBe('V1a.3');
-    s.nav('up'); s.nav('up'); expect(s.ref).toBe('V2.1');
-    s.nav('prev'); s.nav('prev'); expect(s.ref).toBe('39');
+    s.show('V1.1');
+    s.nav('end'); expect(s.ref).toBe('V1.2');
+    s.nav('start'); expect(s.ref).toBe('100'); // coup d'où part la variante
+    s.nav('start'); expect(s.ref).toBe('0');
   });
   it('arbre relu du disque, numéros jamais réutilisés', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gogoai-'));
