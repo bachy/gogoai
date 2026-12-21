@@ -1,6 +1,6 @@
 // Outils du coach : chaque outil renvoie un texte court (jamais de JSON KataGo brut).
 import { z } from 'zod';
-import { type Color, type Vertex, colorName, fmtLead, fromGtp, other, signOf, toGtp } from '../shared/coords.js';
+import { type Color, type Vertex, colorName, fmtLead, fromGtp, other, sameV, signOf, toGtp } from '../shared/coords.js';
 import type { MarkerType } from '../shared/protocol.js';
 import { type Game, type Move, parseSgf, signToChar } from './game.js';
 import { buildQuery, type KataGo, type KResponse } from './katago.js';
@@ -11,6 +11,8 @@ import type { Session } from './session.js';
 import type { Rev } from './tree.js';
 import { GroupDemo, type Demo, type Line } from './demo.js';
 import type { Config } from './config.js';
+import { categoryName, CORNERS, type Corner, inCorner, type JosekiExplorer } from './joseki.js';
+import { analyzeShape, readLadder } from './shapes.js';
 
 export interface ToolDef {
   name: string;
@@ -28,6 +30,7 @@ export class Coach {
     private kata: KataGo,
     private store: AnalysisStore,
     private ogs: Ogs,
+    private josekiDb: JosekiExplorer,
   ) {}
 
   // ---------- helpers ----------
@@ -346,6 +349,24 @@ export class Coach {
         },
       },
       {
+        name: 'joseki',
+        description: 'Compare les coups joués dans un coin (jusqu\'à la position affichée, tenuki compris) à la base de joseki d\'OGS : coups reconnus et leur catégorie (idéal, bon, erreur, piège), premier coup hors base, suites que la base propose, commentaire. Sans `coin` : un résumé des quatre coins. La base dit ce qui est standard ; KataGo reste juge de la position entière (pierres des autres coins, échelles).',
+        shape: { coin: z.enum(['haut-gauche', 'haut-droit', 'bas-gauche', 'bas-droit']).optional() },
+        run: async ({ coin }) => this.joseki(coin),
+      },
+      {
+        name: 'echelle',
+        description: 'Lit l\'échelle (shicho) sur la chaîne qui contient `point` : l\'attaquant ne joue que des ataris, le défenseur fuit ou capture. Chaîne à 2 libertés : l\'adversaire attaque (`premier_atari` impose son premier coup) ; à 1 liberté : elle fuit. Dit si l\'échelle marche, la suite, et ce qui la casse (pierre amie rejointe, capture). Lecture exacte, sans IA ; ne lit pas les filets (geta).',
+        shape: { point: P, premier_atari: P.optional() },
+        run: async ({ point, premier_atari }) => this.ladder(point, premier_atari),
+      },
+      {
+        name: 'forme',
+        description: 'Forme du groupe qui contient `point`, calcul exact sans IA : espaces d\'œil nommés (trois en ligne, carré de quatre, cinq massif, six du lapin…) avec leur point vital, vrais et faux yeux, points de coupe, triangles vides. Le statut réel se vérifie avec statut_groupe.',
+        shape: { point: P },
+        run: async ({ point }) => this.shape(point),
+      },
+      {
         name: 'stats_joueur',
         description: 'Bilan de l\'utilisateur sur ses parties déjà analysées (perte moyenne par phase, suivis, punitions ratées, points ignorés). analyser_manquantes=true lance l\'analyse de fond des n dernières parties (lent : plusieurs minutes par partie).',
         shape: { n: z.number().int().min(1).max(30).optional(), analyser_manquantes: z.boolean().optional() },
@@ -365,6 +386,96 @@ export class Coach {
         },
       },
     ];
+  }
+
+  // ---------- joseki, échelle, forme ----------
+
+  private async joseki(coin?: Corner): Promise<string> {
+    const g = this.g();
+    if (g.size !== 19) return 'la base de joseki ne couvre que le 19×19';
+    const { moves } = this.s.position();
+    const fmt = (m: { color: Color; v: Vertex | null }) => `${m.color === 'B' ? 'N' : 'B'} ${m.v ? this.gtp(m.v) : 'tenuki'}`;
+    const corners = coin ? [coin] : CORNERS;
+    const out: string[] = [];
+    for (const c of corners) {
+      const hcap = g.handicap.some((v) => inCorner(v, c)) ? ' · pierre de handicap dans ce coin : la base suppose un coin vide' : '';
+      const m = await this.josekiDb.match(moves, c);
+      if (!m) { out.push(`${c} : aucun coup`); continue; }
+      const seq = m.sequence;
+      const odd = m.known.map((k, i) => ({ k, i })).filter(({ k }) => k.category !== 'IDEAL' && k.category !== 'GOOD')
+        .map(({ k, i }) => `${i + 1}. ${fmt(seq[i])} (${categoryName(k.category)})`);
+      const where = m.leftAt === null
+        ? `toute la séquence est dans la base (${seq.length} coups)`
+        : m.leftAt === 0 ? `premier coup ${fmt(seq[0])} absent de la base`
+        : `${m.leftAt} coup${m.leftAt > 1 ? 's' : ''} dans la base, sort au ${m.leftAt + 1}e : ${fmt(seq[m.leftAt])}`;
+      if (!coin) {
+        out.push(`${c} : ${seq.length} coups · ${where}${odd.length ? ' · ' + odd.join(', ') : ''}${hcap}`);
+        continue;
+      }
+      const conts = this.josekiDb.continuations(m).slice(0, 8).map((x) => `${x.p} (${categoryName(x.category)})`);
+      const tags = (m.node.tags ?? []).map((t) => t.description).filter(Boolean);
+      const desc = m.known.length ? this.josekiDb.describe(m) : '';
+      out.push([
+        `${c} : ${seq.map(fmt).join(', ')}${hcap}`,
+        where,
+        odd.length ? `coups signalés par la base : ${odd.join(', ')}` : m.known.length ? 'tous les coups reconnus sont classés idéal ou bon' : '',
+        conts.length ? `suites de la base ${m.leftAt === null ? 'après le dernier coup' : `au lieu de ${fmt(seq[m.leftAt])}`} (${colorName(m.leftAt === null ? other(seq.at(-1)!.color) : seq[m.leftAt].color)} joue) : ${conts.join(', ')}` : 'fin de la séquence dans la base : joseki terminé',
+        tags.length ? `étiquettes : ${tags.join(', ')}` : '',
+        desc ? `commentaire de la base (anglais) : ${desc}` : '',
+      ].filter(Boolean).join('\n'));
+    }
+    return out.join('\n');
+  }
+
+  private ladder(point: string, first?: string): string {
+    const v = this.pt(point);
+    const { board } = this.s.position();
+    const sign = board.get(v);
+    if (!sign) return `${point} : point vide`;
+    const def: Color = sign === 1 ? 'B' : 'W', att = other(def);
+    const libs = board.getLiberties(v);
+    const chain = board.getChain(v);
+    const name = `${chain.length <= 4 ? chain.map((p) => this.gtp(p)).join('-') : `${chain.length} pierres`} (${colorName(def)}, ${libs.length} liberté${libs.length > 1 ? 's' : ''})`;
+    if (libs.length >= 3) return `${name} : trop de libertés pour une échelle`;
+    let f: Vertex | undefined;
+    if (first) {
+      f = this.pt(first);
+      if (!libs.some((l) => sameV(l, f!))) return `${first} n'est pas une liberté de ${name}`;
+      if (libs.length !== 2) return `${name} : déjà en atari, c'est à lui de fuir (sans premier_atari)`;
+    }
+    const r = readLadder(board, v, f);
+    const seq = r.moves.map((m) => `${m.color === 'B' ? 'N' : 'B'} ${this.gtp(m.v)}`);
+    const shown = seq.length > 16 ? [...seq.slice(0, 14), '…', ...seq.slice(-2)] : seq;
+    const who = libs.length === 1 && !f ? `${colorName(def)} fuit` : `${colorName(att)} attaque`;
+    if (r.outcome === 'unknown') return `${name} · ${who} : lecture trop longue, pas de conclusion · début ${shown.join(', ')}`;
+    if (r.outcome === 'captured') {
+      if (r.moves.length === 1 && libs.length === 1 && !f) return `${name} : aucune fuite possible, ${colorName(att)} capture en ${this.gtp(r.moves[0].v)}`;
+      return `${name} · ${who} : l'échelle MARCHE, ${colorName(def)} est capturé après ${r.moves.length} coups (dernier ${seq.at(-1)})\nsuite : ${shown.join(', ')}`;
+    }
+    const why = r.reason?.kind === 'capture' ? `${colorName(def)} capture ${this.gtp(r.reason.stone!)} en ${this.gtp(r.reason.at)}`
+      : r.reason?.kind === 'jonction' ? `${colorName(def)} rejoint sa pierre ${this.gtp(r.reason.stone!)} en ${this.gtp(r.reason.at)} (casse-échelle)`
+      : `${colorName(def)} sort avec 3 libertés${r.moves.length ? ` en ${this.gtp(r.reason!.at)}` : ''}`;
+    return `${name} · ${who} : l'échelle NE MARCHE PAS, ${why}\nsuite : ${shown.join(', ') || '(aucun atari possible)'}`;
+  }
+
+  private shape(point: string): string {
+    const v = this.pt(point);
+    const { board } = this.s.position();
+    if (!board.get(v)) return `${point} : point vide`;
+    const r = analyzeShape(board, v);
+    const pts = (vs: Vertex[]) => vs.map((p) => this.gtp(p)).join(' ');
+    const lines = [`groupe de ${point} (${colorName(r.color)}) : ${r.stones} pierres en ${r.chains} chaîne${r.chains > 1 ? 's' : ''}`];
+    if (!r.eyes.length) lines.push('aucun espace d\'œil enfermé (7 points au plus)');
+    for (const e of r.eyes) {
+      let t = `espace d'œil ${pts(e.points)} : ${e.name}, ${e.verdict}`;
+      if (e.vital.length) t += ` · point vital ${pts(e.vital)}`;
+      if (e.falseEye?.diagonals.length) t += ` · diagonales adverses ${pts(e.falseEye.diagonals)}`;
+      if (e.falseEye?.threatened.length) t += ` · diagonales libres ${pts(e.falseEye.threatened)}`;
+      lines.push(t);
+    }
+    if (r.cuts.length) lines.push(`points de coupe : ${r.cuts.map((c) => `${this.gtp(c.at)} (sépare ${this.gtp(c.between[0])} et ${this.gtp(c.between[1])})`).join(', ')}`);
+    if (r.emptyTriangles.length) lines.push(`triangles vides (mauvaise forme) : ${r.emptyTriangles.map(pts).map((s) => s.replace(/ /g, '-')).join(', ')}`);
+    return lines.join('\n');
   }
 
   /** Note la position comme montrée par le coach (référence jointe à sa réponse). */

@@ -46,7 +46,7 @@ Développement :
 ```bash
 npm run dev                  # serveur (tsx watch, port 8787) + Vite (port 5173, proxy /ws)
 scripts/server.sh start|stop|restart   # serveur seul en arrière-plan (log : data/server.log)
-npm test                     # tests (coordonnées, SGF, règles, arbre des variantes, démonstrations, stats)
+npm test                     # tests (coordonnées, SGF, règles, arbre des variantes, démonstrations, stats, joseki, formes)
 npm run typecheck
 ```
 
@@ -75,6 +75,13 @@ npm run typecheck
 - **« Pourquoi ce groupe est mort ? »** : le coach ajoute à l'arbre les tentatives sérieuses et leur réfutation
   (15 à 45 s). Ce sont des estimations de KataGo, pas une preuve ; si une branche contredit l'estimation, le
   statut est annoncé « douteux ».
+- **Joseki** : « où est-ce que je sors du joseki ? » Le coach compare chaque coin à la base de joseki d'OGS
+  ([Joseki Explorer](https://online-go.com/joseki)) : coups reconnus et leur catégorie (idéal, bon, erreur, piège),
+  premier coup hors base, suites proposées, commentaire de la base. Tenuki compris, les huit orientations d'un coin
+  sont reconnues. Réponses de la base en cache dans `data/oje/`.
+- **Échelles et formes**, calculées exactement, sans IA : le coach lit une échelle coup par coup (suite, casse-échelle,
+  fuite par capture ; pas les filets) et nomme les formes d'un groupe : espaces d'œil (trois en ligne, carré de quatre,
+  cinq massif, six du lapin…) avec leur point vital, vrais et faux yeux, points de coupe, triangles vides.
 - **Clic sur le goban** : montre un point au coach (joint au message suivant).
 - **Essai** : un clic pose une pierre (dans l'arbre) ; « Annuler un coup », « Retour à la partie », Échap.
 - Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · V2.3 … · point montré …]`.
@@ -97,6 +104,8 @@ Navigateur (Preact + Shudan) ──WebSocket /ws──┐
                ├─ stats.ts     pertes, suivis, punitions ratées, points ignorés, moments clés
                ├─ ogs.ts       liste des parties + SGF (cache data/sgf/)
                ├─ tools.ts     outils du coach (réponses texte courtes)
+               ├─ joseki.ts    base de joseki d'OGS : séquence d'un coin, orientations, cache data/oje/
+               ├─ shapes.ts    échelles, espaces d'œil, faux yeux, coupes, triangles vides
                ├─ mcp.ts       serveur MCP HTTP intégré (/mcp, jeton Bearer)
                ├─ route.ts     (shared/) destinataires des @, échanges manqués par chaque coach
                ├─ bridge.ts    interface commune des deux ponts

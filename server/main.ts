@@ -13,6 +13,7 @@ import { Session } from './session.js';
 import { Coach } from './tools.js';
 import { makeMcpHandler } from './mcp.js';
 import { ClaudeBridge } from './claude.js';
+import { JosekiExplorer } from './joseki.js';
 import type { CoachBridge } from './bridge.js';
 import { addressees, ENGINE_NAME, ENGINES, lastAddressee, promptFor } from '../shared/route.js';
 import { VibeBridge, writeVibeHome } from './vibe.js';
@@ -28,7 +29,7 @@ const store = new AnalysisStore(join(DATA, 'analysis'), kata, cfg.katago.model);
 const ogs = new Ogs(DATA, cfg.ogsId, cfg.ogsUser);
 const session = new Session(join(DATA, 'arbres'));
 new Overlay(session, kata, cfg.katago.boardVisits);
-const coach = new Coach(cfg, session, kata, store, ogs);
+const coach = new Coach(cfg, session, kata, store, ogs, new JosekiExplorer(join(DATA, 'oje')));
 
 // ---------- MCP ----------
 const TOKEN = randomBytes(16).toString('hex');
