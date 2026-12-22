@@ -52,7 +52,11 @@ npm run typecheck
 
 ## Utilisation
 
-- **Parties** : toutes les parties OGS de bhbh, de la plus récente à la plus ancienne, ou ouverture par id/lien.
+- **Onglets** en haut à gauche : « Partie … » (conversation de la partie), « Générale » (conversation sur toutes
+  les parties) et « Parties » (la liste, qui prend la place du chat et de l'arbre ; Échap pour en sortir). 🗑 efface
+  la conversation de l'onglet. À droite, l'indicateur KataGo (parties analysées, jauge, partie en cours) ouvre la liste.
+- **Parties** : toutes les parties OGS de bhbh, de la plus récente à la plus ancienne, filtrables par adversaire, date
+  ou id, ou ouverture d'une autre partie par id/lien. Les moments clés de la partie affichée sont en tête de liste.
   Ouvrir une partie pas encore analysée lance son analyse KataGo (≈ 10 min pour 260 coups, en cache ensuite) ;
   la courbe d'avance se remplit au fur et à mesure, les moments clés apparaissent à la fin
   et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
@@ -60,10 +64,10 @@ npm run typecheck
   longues), des plus récentes aux plus anciennes, ouvertes ou non. Le serveur relève les nouvelles parties OGS au
   démarrage puis toutes les 10 minutes (↻ pour le faire tout de suite) ; une nouvelle partie passe devant les autres,
   l'analyse en cours lui cède la place et reprendra là où elle s'était arrêtée. Dans la liste : ✓ analysée,
-  pourcentage en cours, · en attente, – hors champ (autre taille, trop courte). **Pause** arrête l'analyse de fond
+  pourcentage en cours, · en attente, – hors champ (autre taille, trop courte). **Pause** (onglet Parties) arrête l'analyse de fond
   (gardé au redémarrage) ; la partie affichée, elle, s'analyse toujours. Index dans `data/library.json`.
-- **Conversation générale** (bouton « Général ») : une conversation sur l'ensemble des parties, liée à aucune. On y
-  ouvre des parties sans la quitter ; « Partie » revient à la conversation de la partie affichée.
+- **Conversation générale** (onglet « Générale ») : une conversation sur l'ensemble des parties, liée à aucune. On y
+  ouvre des parties sans la quitter ; l'onglet « Partie … » mène à la conversation de la partie affichée.
 - **Références vers d'autres parties** : le coach écrit « CoenLoss coup 37 » ou « CoenLoss V4.1 » (étiquette = nom de
   l'adversaire, plus la date s'il revient). Un clic ouvre cette partie à cette position sans changer de conversation.
   Un « coup 37 » sans étiquette vise la partie affichée à la fin du message.

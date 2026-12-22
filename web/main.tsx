@@ -71,7 +71,7 @@ function App() {
   const [statusMsg, setStatus] = useState<{ text: string; level?: string } | null>(null);
   const [library, setLibrary] = useState<LibraryState | null>(null);
   const [chatInfo, setChatInfo] = useState<ChatInfo | null>(null);
-  const [panel, setPanel] = useState(false);
+  const [listMode, setListMode] = useState(false);   // liste des parties à la place du chat et de l'arbre
 
   useEffect(() => {
     const l: Listener = (m) => {
@@ -122,53 +122,100 @@ function App() {
     return () => window.removeEventListener('keydown', h);
   }, [view]);
 
-  const openPanel = () => { setPanel(!panel); if (!library) send({ type: 'list-games' }); };
+  const showList = (on: boolean) => { setListMode(on); if (on && !library) send({ type: 'list-games' }); };
   const general = !!chatInfo?.general;
   const labels = useMemo(() => Object.fromEntries((library?.games ?? []).map((g) => [g.label, g.id])), [library]);
+  const labelOf = (id: string) => library?.games.find((g) => g.id === id)?.label ?? id;
+  // onglet de la partie : celle de la conversation ouverte, sinon la partie affichée
+  const gameTab = chatInfo && !general ? chatInfo.label : view ? labelOf(view.game.id) : null;
+  const toChat = (gen: boolean) => {
+    setListMode(false);
+    if (gen !== general) send({ type: gen ? 'general-chat' : 'game-chat' });
+  };
+
+  useEffect(() => {
+    if (!listMode) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setListMode(false); };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [listMode]);
 
   return (
-    <div class={'app' + (view ? '' : ' no-tree')}>
+    <div class={'app' + (listMode ? ' list-mode' : view ? '' : ' no-tree')}>
       <section class="left">
         <header>
-          <b>gogoai</b>
-          <span class={'dot ' + (up ? 'on' : 'off')} title={up ? 'connecté' : 'déconnecté'} />
-          {chatInfo && <span class={'chat-name' + (general ? ' general' : '')} title={general ? 'Conversation générale, sur toutes tes parties' : 'Conversation de la partie ' + chatInfo.label}>💬 {chatInfo.label}</span>}
-          <span class="grow" />
-          <button onClick={openPanel}>{panel ? 'Fermer' : 'Parties'}</button>
-          {general
-            ? view && <button title="Revenir à la conversation de la partie affichée" onClick={() => send({ type: 'game-chat' })}>Partie</button>
-            : <button title="Conversation générale : sur l'ensemble de tes parties, liée à aucune" onClick={() => send({ type: 'general-chat' })}>Général</button>}
-          <button title="Effacer cette conversation et repartir de zéro" onClick={() => confirm(general ? 'Effacer la conversation générale ?' : 'Effacer la conversation de cette partie ?') && send({ type: 'new-chat' })}>Nouveau chat</button>
+          <div class="bar">
+            <b>gogoai</b>
+            <span class={'dot ' + (up ? 'on' : 'off')} title={up ? 'connecté' : 'déconnecté'} />
+            <span class="grow" />
+            <KataGoBadge library={library} onClick={() => showList(true)} />
+          </div>
+          <nav class="tabs">
+            <button class={'tab' + (!listMode && !general ? ' active' : '')} disabled={!gameTab}
+              title="Conversation propre à cette partie" onClick={() => toChat(false)}>Partie {gameTab ?? ''}</button>
+            <button class={'tab' + (!listMode && general ? ' active' : '')}
+              title="Conversation sur l'ensemble de tes parties, liée à aucune" onClick={() => toChat(true)}>Générale</button>
+            <button class={'tab' + (listMode ? ' active' : '')}
+              title="Toutes tes parties OGS et leur analyse KataGo" onClick={() => showList(true)}>Parties{library ? ` (${library.games.length})` : ''}</button>
+            <span class="grow" />
+            {!listMode && chatInfo && (
+              <button class="icon" title="Effacer cette conversation"
+                onClick={() => confirm(general ? 'Effacer la conversation générale ?' : `Effacer la conversation de la partie ${chatInfo.label} ?`) && send({ type: 'new-chat' })}>🗑</button>
+            )}
+          </nav>
         </header>
-        {panel && <GamesPanel library={library} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setPanel(false); }} />}
-        <Chat items={chat} busy={busy} view={view} labels={labels} />
+        {listMode
+          ? <GamesView library={library} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setListMode(false); }} />
+          : <Chat items={chat} busy={busy} view={view} labels={labels} />}
         {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
-        <Composer busy={busy} hasGame={!!view} addressee={addressee} />
-        {view && <Controls view={view} />}
+        {!listMode && <Composer busy={busy} hasGame={!!view} addressee={addressee} />}
+        {!listMode && view && <Controls view={view} />}
       </section>
-      {view && <TreePanel view={view} send={send} />}
+      {!listMode && view && <TreePanel view={view} send={send} />}
       <section class="right">
-        {view ? <Board view={view} /> : <Empty onOpen={openPanel} />}
+        {view ? <Board view={view} /> : <Empty onOpen={() => showList(true)} />}
       </section>
     </div>
   );
 }
 
+/** État de l'analyse de fond, en haut à droite ; un clic ouvre la liste des parties. */
+function KataGoBadge({ library, onClick }: { library: LibraryState | null; onClick: () => void }) {
+  if (!library) return null;
+  const running = library.games.find((g) => g.id === library.running);
+  const pct = library.total ? library.done / library.total : 0;
+  const state = library.paused ? 'en pause' : running ? `${Math.round(running.progress * 100)} % · ${running.label}` : library.done === library.total ? 'à jour' : '';
+  return (
+    <button class={'katago' + (library.paused ? ' paused' : running ? ' busy' : '')} onClick={onClick}
+      title={`Analyse KataGo de fond : ${library.done} parties analysées sur ${library.total}${state ? ` · ${state}` : ''}`}>
+      <span class="label">KataGo {library.done}/{library.total}</span>
+      <span class="meter"><span style={{ width: `${Math.round(pct * 100)}%` }} /></span>
+      {state && <span class="state">{state}</span>}
+    </button>
+  );
+}
+
 function Empty({ onOpen }: { onOpen: () => void }) {
-  return <div class="empty"><p>Aucune partie ouverte.</p><button onClick={onOpen}>Choisir une partie OGS</button><p class="hint">ou demande au coach : « ouvre ma dernière partie »</p></div>;
+  return <div class="empty"><p>Aucune partie ouverte.</p><button onClick={onOpen}>Choisir une partie</button><p class="hint">ou demande au coach : « ouvre ma dernière partie »</p></div>;
 }
 
 const ANALYSIS_MARK = { done: '✓', running: '', queued: '·', skipped: '–' };
 const ANALYSIS_TITLE = { done: 'analysée par KataGo', running: 'analyse en cours', queued: 'en attente d\'analyse', skipped: 'pas analysée (autre taille, trop courte ou illisible)' };
 
-function GamesPanel({ library, view, onOpen }: { library: LibraryState | null; view: ViewState | null; onOpen: (id: string) => void }) {
+/** Liste de toutes les parties : prend la place du chat et de l'arbre. */
+function GamesView({ library, view, onOpen }: { library: LibraryState | null; view: ViewState | null; onOpen: (id: string) => void }) {
   const [id, setId] = useState('');
+  const [q, setQ] = useState('');
+  const [onlyDone, setOnlyDone] = useState(false);
   const running = library?.games.find((g) => g.id === library.running);
+  const needle = q.trim().toLowerCase();
+  const games = (library?.games ?? []).filter((g) =>
+    (!onlyDone || g.analysis === 'done') && (!needle || g.label.toLowerCase().includes(needle) || g.id.includes(needle)));
   return (
-    <div class="games">
+    <div class="games-view">
       {view && view.moments.length > 0 && (
         <div class="moments">
-          <div class="title">Moments clés</div>
+          <div class="title">Moments clés · {library?.games.find((g) => g.id === view.game.id)?.label ?? view.game.id}</div>
           {view.moments.map((m) => (
             <button class="moment" onClick={() => send({ type: 'goto', n: Math.max(0, m.n - 1) })}>
               {m.label} <span class="loss">-{Math.round(m.loss)}</span>
@@ -176,35 +223,41 @@ function GamesPanel({ library, view, onOpen }: { library: LibraryState | null; v
           ))}
         </div>
       )}
-      <div class="title">
-        Parties OGS
-        <button class="link" title="Relever tout de suite les nouvelles parties OGS (sinon toutes les 10 min)" disabled={library?.syncing} onClick={() => send({ type: 'library-sync' })}>↻</button>
+      <div class="toolbar">
+        <input class="search" placeholder="Filtrer : adversaire, date, id" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        <label class="check"><input type="checkbox" checked={onlyDone} onChange={(e) => setOnlyDone((e.target as HTMLInputElement).checked)} /> analysées</label>
+        <span class="grow" />
+        <button title="Relever tout de suite les nouvelles parties OGS (sinon toutes les 10 min)" disabled={library?.syncing} onClick={() => send({ type: 'library-sync' })}>
+          {library?.syncing ? 'Relevé OGS…' : '↻ Relever OGS'}
+        </button>
       </div>
       {library && (
         <div class="lib-status">
-          <span>KataGo : {library.done}/{library.total} analysées{running && !library.paused ? ` · ${running.label} ${Math.round(running.progress * 100)} %` : ''}</span>
-          <button class="link" onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? 'Reprendre' : 'Pause'}</button>
-          {library.syncing && <span class="hint">relevé OGS…</span>}
+          <span>Analyse KataGo de fond : <b>{library.done}</b> / {library.total} parties 19×19
+            {library.paused ? ' · en pause' : running ? ` · en cours : ${running.label} ${Math.round(running.progress * 100)} %` : ''}</span>
+          <button onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? '▶ Reprendre' : '⏸ Pause'}</button>
         </div>
       )}
-      {!library?.games.length && <div class="hint">{library?.syncing || !library ? 'chargement…' : 'aucune partie'}</div>}
+      <div class="game head"><span /><span>Adversaire</span><span /><span>Résultat</span><span>Date</span><span>Analyse</span></div>
       <div class="list">
-        {library?.games.map((g) => {
+        {!library && <div class="hint">chargement…</div>}
+        {library && !games.length && <div class="hint">{library.syncing ? 'relevé OGS en cours…' : 'aucune partie'}</div>}
+        {games.map((g) => {
           const opp = g.userColor === 'B' ? g.white : g.black;
           return (
-            <button class={'game' + (view?.game.id === g.id ? ' current' : '')} onClick={() => onOpen(g.id)} title={g.label}>
+            <button class={'game' + (view?.game.id === g.id ? ' current' : '')} onClick={() => onOpen(g.id)} title={`${g.label} · id ${g.id}`}>
               <span class={'res ' + (g.userWon ? 'won' : g.userWon === false ? 'lost' : '')}>{g.userWon ? 'G' : g.userWon === false ? 'P' : '·'}</span>
               <span class="opp">{opp}</span>
-              <span class="col">{g.userColor === 'B' ? '●' : g.userColor === 'W' ? '○' : ''}</span>
-              <span class="r">{g.size !== 19 ? `${g.size}×${g.size} ` : ''}{g.result}</span>
+              <span class="col" title={g.userColor === 'B' ? 'tu avais Noir' : g.userColor === 'W' ? 'tu avais Blanc' : ''}>{g.userColor === 'B' ? '●' : g.userColor === 'W' ? '○' : ''}</span>
+              <span class="r">{g.size !== 19 ? `${g.size}×${g.size} · ` : ''}{g.result}</span>
               <span class="d">{g.ended.slice(2, 10).split('-').reverse().join('/')}</span>
-              <span class={'an ' + g.analysis} title={ANALYSIS_TITLE[g.analysis]}>{g.analysis === 'running' ? `${Math.round(g.progress * 100)}%` : ANALYSIS_MARK[g.analysis]}</span>
+              <span class={'an ' + g.analysis} title={ANALYSIS_TITLE[g.analysis]}>{g.analysis === 'running' ? `${Math.round(g.progress * 100)} %` : ANALYSIS_MARK[g.analysis]}</span>
             </button>
           );
         })}
       </div>
       <form class="byid" onSubmit={(e) => { e.preventDefault(); if (id.trim()) onOpen(id.trim().replace(/\D+/g, '')); }}>
-        <input placeholder="id ou lien OGS" value={id} onInput={(e) => setId((e.target as HTMLInputElement).value)} />
+        <input placeholder="Autre partie OGS : id ou lien" value={id} onInput={(e) => setId((e.target as HTMLInputElement).value)} />
         <button>Ouvrir</button>
       </form>
     </div>

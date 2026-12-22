@@ -40,6 +40,7 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 /* le goban prend un carré de la hauteur de la fenêtre ; le chat prend le reste */
 .app { display: grid; grid-template-columns: minmax(360px, 1fr) 280px minmax(0, 100vh); height: 100%; }
 .app.no-tree { grid-template-columns: minmax(360px, 34%) 1fr; }
+.app.list-mode { grid-template-columns: minmax(360px, 1fr) minmax(0, 100vh); }   /* la liste prend chat + arbre */
 .grow { flex: 1; }
 .muted { color: var(--muted); }
 .hint { color: var(--muted); font-size: .9rem; }
@@ -47,27 +48,47 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 
 /* ----- colonne gauche ----- */
 .left { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
-.left header { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid var(--line); }
+.left header { border-bottom: 1px solid var(--line); }
+.left header .bar { display: flex; align-items: center; gap: .5rem; padding: .5rem .8rem .2rem; }
+/* onglets : la conversation de la partie, la conversation générale, la liste des parties */
+.tabs { display: flex; align-items: flex-end; gap: .2rem; padding: 0 .6rem; }
+.tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted);
+  padding: .45rem .6rem .4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14rem; }
+.tab:hover:not(:disabled) { color: var(--ink); border-color: transparent; border-bottom-color: var(--line); }
+.tab.active, .tab.active:hover:not(:disabled) { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.tabs .icon { border: none; background: none; padding: .3rem .4rem; margin-bottom: .15rem; opacity: .55; }
+.tabs .icon:hover { opacity: 1; }
+/* analyse de fond : compteur, jauge, état */
+.katago { display: flex; align-items: center; gap: .45rem; border: none; background: none; padding: .15rem .3rem; font-size: .8rem; color: var(--muted); }
+.katago:hover { color: var(--ink); }
+.katago .meter { width: 3.5rem; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.katago .meter span { display: block; height: 100%; background: var(--good); }
+.katago .state { max-width: 9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.katago.busy .state { color: var(--ink); }
+.katago.paused .state { color: var(--accent); }
 .left header b { letter-spacing: .02em; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .dot.on { background: var(--good); } .dot.off { background: var(--bad); }
 
-.games { border-bottom: 1px solid var(--line); padding: .5rem .8rem; max-height: 45%; overflow: auto; display: flex; flex-direction: column; gap: .3rem; flex: none; }
-.games .title { font-weight: 600; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-top: .3rem; }
-.games .list { display: flex; flex-direction: column; }
-.game { display: grid; grid-template-columns: 1.4rem 1fr 1.2rem 6.5rem 4.2rem 2.4rem; gap: .3rem; text-align: left; border: none; border-radius: 4px; background: none; padding: .25rem .3rem; }
+.games-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .5rem; padding: .6rem .8rem; }
+.games-view .title { font-weight: 600; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.games-view .toolbar { display: flex; align-items: center; gap: .6rem; }
+.games-view .search { width: 18rem; max-width: 50%; padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 6px; }
+.games-view .check { display: flex; align-items: center; gap: .3rem; font-size: .9rem; color: var(--muted); }
+.games-view .list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.game.head { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; cursor: default; border-bottom: 1px solid var(--line); border-radius: 0; }
+.game.head:hover { background: none; }
+.game { display: grid; grid-template-columns: 1.4rem minmax(8rem, 1fr) 1.2rem minmax(6.5rem, 12rem) 5rem 4rem; gap: .3rem; text-align: left; border: none; border-radius: 4px; background: none; padding: .25rem .3rem; }
 .game:hover { background: var(--user); }
 .game.current { background: var(--user); font-weight: 600; }
 .game .res.won { color: var(--good); font-weight: 700; } .game .res.lost { color: var(--bad); font-weight: 700; }
 .game .r, .game .d { color: var(--muted); font-size: .85rem; }
 .game .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .game .opp { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.left header button { white-space: nowrap; }
 .game .an { font-size: .8rem; text-align: right; color: var(--muted); }
 .game .an.done { color: var(--good); } .game .an.running { color: var(--ink); font-weight: 600; }
-.lib-status { display: flex; align-items: center; gap: .6rem; font-size: .85rem; color: var(--muted); }
-.left header .chat-name { font-size: .85rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.left header .chat-name.general { color: var(--ink); font-weight: 600; }
+.lib-status { display: flex; align-items: center; gap: .8rem; font-size: .9rem; color: var(--muted); }
+.lib-status b { color: var(--ink); }
 .moments { display: flex; flex-wrap: wrap; gap: .3rem; }
 .moments .title { width: 100%; }
 .moment { font-size: .85rem; padding: .2rem .5rem; }
