@@ -183,6 +183,8 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 }
 .shudan-goban-image { background: var(--shudan-board-background-color); }
 .shudan-goban::after { display: none; }
+/* Pas de coordonnées en haut ni à droite (voir COORDS_BOTTOM_LEFT dans main.tsx). */
+.shudan-goban > .shudan-coordx:first-child, .shudan-goban > .shudan-content + .shudan-coordy { display: none !important; }
 .shudan-coordx span, .shudan-coordy span { font-size: .34em; opacity: .75; }
 .shudan-vertex .shudan-stone { top: .03em; left: .03em; width: calc(100% - .06em); height: calc(100% - .06em); }
 .shudan-vertex:not(.shudan-sign_0) .shudan-stone::before {

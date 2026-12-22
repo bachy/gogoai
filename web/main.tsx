@@ -396,6 +396,7 @@ function Board({ view }: { view: ViewState }) {
         maxHeight={size.h}
         maxVertexSize={120}
         showCoordinates
+        style={COORDS_BOTTOM_LEFT}
         signMap={preview?.signMap ?? view.signMap}
         markerMap={preview?.markers ?? markerMap}
         dimmedVertices={preview?.stones}
@@ -411,6 +412,10 @@ function Board({ view }: { view: ViewState }) {
     </div>
   );
 }
+
+/** Coordonnées à gauche et en bas seulement : les pistes du haut et de droite gardent une
+ *  marge fine (les pierres du bord ne touchent pas le cadre), le reste va à la grille. */
+const COORDS_BOTTOM_LEFT = { gridTemplateRows: '.3em 1fr 1em', gridTemplateColumns: '1em 1fr .3em' };
 
 /** Infos de partie, navigation et courbe : sous le chat. */
 function Controls({ view }: { view: ViewState }) {
