@@ -12,7 +12,7 @@ export interface LadderResult {
   /** captured : l'échelle marche ; escaped : la chaîne s'échappe ; unknown : lecture trop longue. */
   outcome: 'captured' | 'escaped' | 'unknown';
   moves: { color: Color; v: Vertex }[];   // la suite lue (pour une échappée : le meilleur essai de l'attaquant)
-  reason?: { kind: 'libertes' | 'capture' | 'jonction'; at: Vertex; stone?: Vertex };
+  reason?: { kind: 'liberties' | 'capture' | 'connection'; at: Vertex; stone?: Vertex };
 }
 
 const NODE_BUDGET = 20000;
@@ -23,7 +23,7 @@ const NODE_BUDGET = 20000;
  */
 export function readLadder(board: Board, v: Vertex, first?: Vertex): LadderResult {
   const sign = board.get(v) as Sign;
-  if (!sign) throw new Error('point vide');
+  if (!sign) throw new Error('empty point');
   const def = colorOf(sign), att = other(def);
   const start = new Set(board.getChain(v).map(key));
   let nodes = 0;
@@ -32,7 +32,7 @@ export function readLadder(board: Board, v: Vertex, first?: Vertex): LadderResul
   const attTurn = (b: Board, seq: R['moves'], only?: Vertex): R => {
     if (++nodes > NODE_BUDGET || seq.length > 160) return { outcome: 'unknown', moves: seq };
     const libs = b.getLiberties(v);
-    if (libs.length >= 3) return { outcome: 'escaped', moves: seq, reason: { kind: 'libertes', at: seq.at(-1)?.v ?? v } };
+    if (libs.length >= 3) return { outcome: 'escaped', moves: seq, reason: { kind: 'liberties', at: seq.at(-1)?.v ?? v } };
     if (libs.length === 1) return { outcome: 'captured', moves: [...seq, { color: att, v: libs[0] }] };
     let best: R | null = null;
     for (const L of only ? [only] : libs) {
@@ -44,7 +44,7 @@ export function readLadder(board: Board, v: Vertex, first?: Vertex): LadderResul
       // toutes les tentatives échouent : on montre celle qui va le plus loin (le meilleur essai de l'attaquant)
       if (!best || r.outcome === 'unknown' || r.moves.length > best.moves.length) best = r;
     }
-    return best ?? { outcome: 'escaped', moves: seq, reason: { kind: 'libertes', at: seq.at(-1)?.v ?? v } };
+    return best ?? { outcome: 'escaped', moves: seq, reason: { kind: 'liberties', at: seq.at(-1)?.v ?? v } };
   };
 
   const defTurn = (b: Board, seq: R['moves']): R => {
@@ -70,7 +70,7 @@ export function readLadder(board: Board, v: Vertex, first?: Vertex): LadderResul
         if (o.stone) return { outcome: 'escaped', moves, reason: { kind: 'capture', at: o.at, stone: o.stone } };
         // a-t-il rejoint une pierre amie qui n'était pas dans la chaîne au départ ?
         const joined = nb.getChain(v).find((s) => !start.has(key(s)) && !moves.some((m) => m.color === def && key(m.v) === key(s)));
-        return { outcome: 'escaped', moves, reason: joined ? { kind: 'jonction', at: o.at, stone: joined } : { kind: 'libertes', at: o.at } };
+        return { outcome: 'escaped', moves, reason: joined ? { kind: 'connection', at: o.at, stone: joined } : { kind: 'liberties', at: o.at } };
       }
       if (n <= 1) { captured ??= { outcome: 'captured', moves: [...moves, { color: att, v: nb.getLiberties(v)[0] }] }; continue; }
       const r = attTurn(nb, moves);
@@ -82,7 +82,7 @@ export function readLadder(board: Board, v: Vertex, first?: Vertex): LadderResul
   };
 
   const libs = board.getLiberties(v).length;
-  if (libs >= 3) return { outcome: 'escaped', moves: [], reason: { kind: 'libertes', at: v } };
+  if (libs >= 3) return { outcome: 'escaped', moves: [], reason: { kind: 'liberties', at: v } };
   return libs === 1 && !first ? defTurn(board, []) : attTurn(board, [], first);
 }
 
@@ -91,16 +91,16 @@ export function readLadder(board: Board, v: Vertex, first?: Vertex): LadderResul
 interface Pattern { name: string; verdict: string; vital: boolean }
 /** Formes d'espace d'œil connues ; V = point vital. Comparées à toutes les rotations et symétries. */
 const PATTERNS: [string, Pattern][] = [
-  ['XVX', { name: 'trois en ligne', verdict: 'un seul œil si l\'adversaire joue au point vital, deux yeux si le défenseur y joue', vital: true }],
-  ['XV\n.X', { name: 'trois coudé', verdict: 'un seul œil si l\'adversaire joue au point vital, deux yeux si le défenseur y joue', vital: true }],
-  ['XX\nXX', { name: 'carré de quatre', verdict: 'mort : un seul œil quoi qu\'on joue', vital: false }],
-  ['XVX\n.X.', { name: 'pyramide de quatre', verdict: 'un seul œil si l\'adversaire joue au point vital', vital: true }],
-  ['XXXX', { name: 'quatre en ligne', verdict: 'vivant : deux points pour faire deux yeux (miai)', vital: false }],
-  ['XXX\nX..', { name: 'quatre coudé', verdict: 'vivant en général (miai) ; dans le coin, voir le « quatre coudé dans le coin »', vital: false }],
-  ['XX.\n.XX', { name: 'quatre en zigzag', verdict: 'vivant : deux yeux (miai)', vital: false }],
-  ['XX\nVX\nX.', { name: 'cinq massif', verdict: 'un seul œil si l\'adversaire joue au point vital', vital: true }],
-  ['.X.\nXVX\n.X.', { name: 'croix de cinq (fleur de prunier)', verdict: 'un seul œil si l\'adversaire joue au point vital', vital: true }],
-  ['.X.\nXVX\n.XX', { name: 'six du lapin', verdict: 'un seul œil si l\'adversaire joue au point vital', vital: true }],
+  ['XVX', { name: 'straight three', verdict: 'one eye if the opponent plays the vital point, two eyes if the defender plays there', vital: true }],
+  ['XV\n.X', { name: 'bent three', verdict: 'one eye if the opponent plays the vital point, two eyes if the defender plays there', vital: true }],
+  ['XX\nXX', { name: 'square four', verdict: 'dead: one eye whoever plays', vital: false }],
+  ['XVX\n.X.', { name: 'pyramid four', verdict: 'one eye if the opponent plays the vital point', vital: true }],
+  ['XXXX', { name: 'straight four', verdict: 'alive: two points to make two eyes (miai)', vital: false }],
+  ['XXX\nX..', { name: 'bent four', verdict: 'usually alive (miai); in the corner, beware of "bent four in the corner"', vital: false }],
+  ['XX.\n.XX', { name: 'twisted four', verdict: 'alive: two eyes (miai)', vital: false }],
+  ['XX\nVX\nX.', { name: 'bulky five', verdict: 'one eye if the opponent plays the vital point', vital: true }],
+  ['.X.\nXVX\n.X.', { name: 'crossed five', verdict: 'one eye if the opponent plays the vital point', vital: true }],
+  ['.X.\nXVX\n.XX', { name: 'rabbity six', verdict: 'one eye if the opponent plays the vital point', vital: true }],
 ];
 
 type Cells = { x: number; y: number; v: boolean }[];
@@ -155,7 +155,7 @@ const MAX_EYE = 7;
 /** Groupe de la pierre en `v` : ses espaces d'œil (≤ 7 points, nommés), faux yeux, points de coupe, triangles vides. */
 export function analyzeShape(board: Board, v: Vertex): ShapeReport {
   const sign = board.get(v) as Sign;
-  if (!sign) throw new Error('point vide');
+  if (!sign) throw new Error('empty point');
   const W = board.width, H = board.height;
   const inside = ([x, y]: Vertex) => x >= 0 && y >= 0 && x < W && y < H;
 
@@ -194,22 +194,22 @@ export function analyzeShape(board: Board, v: Vertex): ShapeReport {
     const ks = new Set(pts.map(key));
     const eye: EyeSpace = { points: pts, opponents, name: '', verdict: '', vital: [] };
     if (pts.length === 1) {
-      eye.name = 'œil d\'un point';
+      eye.name = 'one-point eye';
       const [x, y] = pts[0];
       const diag = ([[1, 1], [1, -1], [-1, 1], [-1, -1]] as Vertex[]).map(([dx, dy]) => [x + dx, y + dy] as Vertex).filter(inside);
       const edge = diag.length < 4;
       const taken = diag.filter((d) => board.get(d) === -sign);
       const free = diag.filter((d) => board.get(d) === 0);
       const limit = edge ? 1 : 2;
-      if (opponents) eye.verdict = 'pierre adverse dedans : pas encore un œil';
-      else if (taken.length >= limit) { eye.verdict = 'faux œil : les diagonales sont à l\'adversaire'; eye.falseEye = { diagonals: taken, threatened: [] }; }
+      if (opponents) eye.verdict = 'opposing stone inside: not an eye yet';
+      else if (taken.length >= limit) { eye.verdict = 'false eye: the opponent holds the diagonals'; eye.falseEye = { diagonals: taken, threatened: [] }; }
       else if (taken.length + free.length >= limit) {
-        eye.verdict = `vrai œil pour l'instant, mais il devient faux si l'adversaire prend ${limit - taken.length > 1 ? 'deux diagonales' : 'une diagonale de plus'}`;
+        eye.verdict = `real eye for now, but it becomes false if the opponent takes ${limit - taken.length > 1 ? 'two diagonals' : 'one more diagonal'}`;
         eye.falseEye = { diagonals: taken, threatened: free };
-      } else eye.verdict = 'vrai œil';
+      } else eye.verdict = 'real eye';
       return eye;
     }
-    if (pts.length === 2) { eye.name = 'deux points'; eye.verdict = 'un seul œil'; return eye; }
+    if (pts.length === 2) { eye.name = 'two points'; eye.verdict = 'one eye'; return eye; }
     const minX = Math.min(...pts.map((p) => p[0])), minY = Math.min(...pts.map((p) => p[1]));
     const cells = pts.map(([x, y]) => ({ x: x - minX, y: y - minY, v: false }));
     // retrouve le point vital dans la forme d'origine : on applique la même canonicalisation en marquant chaque point
@@ -229,10 +229,10 @@ export function analyzeShape(board: Board, v: Vertex): ShapeReport {
         eye.vital = eye.vital.filter((p) => deg(p) === m);
       }
     } else {
-      eye.name = `espace de ${pts.length} points`;
-      eye.verdict = pts.length >= 6 ? 'grand espace : deux yeux en général' : 'deux yeux en général';
+      eye.name = `${pts.length}-point space`;
+      eye.verdict = pts.length >= 6 ? 'large space: usually two eyes' : 'usually two eyes';
     }
-    if (opponents) eye.verdict += ` (${opponents} pierre${opponents > 1 ? 's' : ''} adverse${opponents > 1 ? 's' : ''} dedans)`;
+    if (opponents) eye.verdict += ` (${opponents} opposing stone${opponents > 1 ? 's' : ''} inside)`;
     return eye;
   });
 

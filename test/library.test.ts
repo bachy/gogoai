@@ -63,14 +63,14 @@ describe('bibliothèque', () => {
     lib.setPaused(true);
     await lib.sync();
     expect(lib.label('3')).toBe('CoenLoss');
-    expect(lib.label('4')).toBe('cirovac 20/12/26 (1)');
-    expect(lib.label('5')).toBe('cirovac 20/12/26 (2)');
-    expect(lib.label('2')).toBe('cirovac 01/12/26');
+    expect(lib.label('4')).toBe('cirovac 2026-12-20 (1)');
+    expect(lib.label('5')).toBe('cirovac 2026-12-20 (2)');
+    expect(lib.label('2')).toBe('cirovac 2026-12-01');
     expect(lib.resolve('coenloss')).toBe('3');
-    expect(lib.resolve('cirovac 01/12/26')).toBe('2');
+    expect(lib.resolve('cirovac 2026-12-01')).toBe('2');
     expect(lib.resolve('93526206')).toBe('93526206');
-    expect(() => lib.resolve('cirovac')).toThrow(/plusieurs parties/);
-    expect(() => lib.resolve('inconnu')).toThrow(/inconnue/);
+    expect(() => lib.resolve('cirovac')).toThrow(/several games/);
+    expect(() => lib.resolve('inconnu')).toThrow(/unknown/);
   });
 
   it('analyse de la plus récente à la plus ancienne ; une nouvelle partie passe devant', async () => {
@@ -149,11 +149,11 @@ describe('mémoire du joueur', () => {
     const m = new PlayerMemory(join(dir, 'm.md'));
     expect(m.forPrompt()).toBe('');
     const d = new Date('2026-12-22T10:00:00Z');
-    m.note('faiblesse', 'Ajoute des coups à des groupes déjà réglés (CoenLoss coup 37)', d);
-    m.note('progres', 'Moins de suivis', d);
-    m.note('faiblesse', 'Ignore le grand point après le joseki', d);
+    m.note('weakness', 'Ajoute des coups à des groupes déjà réglés (CoenLoss coup 37)', d);
+    m.note('progress', 'Moins de suivis', d);
+    m.note('weakness', 'Ignore le grand point après le joseki', d);
     const t = m.read();
-    expect(t).toMatch(/## Faiblesses\n- Ajoute.*\(2026-12-22\)\n- Ignore.*\n\n## Progrès\n- Moins de suivis/);
+    expect(t).toMatch(/## Weaknesses\n- Ajoute.*\(2026-12-22\)\n- Ignore.*\n\n## Progress\n- Moins de suivis/);
     expect(m.forPrompt()).toContain('CoenLoss coup 37');
     expect(m.forget('grand point')).toHaveLength(1);
     expect(m.read()).not.toContain('grand point');

@@ -37,62 +37,62 @@ describe('repère de la base', () => {
     }
   });
   it('chaque hoshi est Q16 dans le repère de son coin', () => {
-    expect(toGtp(toOje(fromGtp('D4')!, 'bas-gauche', false))).toBe('Q16');
-    expect(toGtp(toOje(fromGtp('D16')!, 'haut-gauche', false))).toBe('Q16');
-    expect(toGtp(toOje(fromGtp('Q4')!, 'bas-droit', false))).toBe('Q16');
-    expect(inCorner(fromGtp('K10')!, 'bas-gauche')).toBe(true);
-    expect(inCorner(fromGtp('L10')!, 'bas-gauche')).toBe(false);
+    expect(toGtp(toOje(fromGtp('D4')!, 'bottom-left', false))).toBe('Q16');
+    expect(toGtp(toOje(fromGtp('D16')!, 'top-left', false))).toBe('Q16');
+    expect(toGtp(toOje(fromGtp('Q4')!, 'bottom-right', false))).toBe('Q16');
+    expect(inCorner(fromGtp('K10')!, 'bottom-left')).toBe(true);
+    expect(inCorner(fromGtp('L10')!, 'bottom-left')).toBe(false);
   });
 });
 
 describe('séquence d\'un coin', () => {
   it('ignore les autres coins et marque les tenuki', () => {
-    const s = cornerSequence(mv('BQ16 WD4 BR14 WQ4 BO17'), 'haut-droit');
+    const s = cornerSequence(mv('BQ16 WD4 BR14 WQ4 BO17'), 'top-right');
     expect(s.map((m) => `${m.color}${m.v ? toGtp(m.v) : 'pass'}`)).toEqual(['BQ16', 'Wpass', 'BR14', 'Wpass', 'BO17']);
   });
   it('Blanc joue en premier dans le coin : la séquence commence par lui', () => {
-    expect(cornerSequence(mv('BD4 WQ16 BQ4 WR14'), 'haut-droit').map((m) => m.color)).toEqual(['W', 'B', 'W']);
+    expect(cornerSequence(mv('BD4 WQ16 BQ4 WR14'), 'top-right').map((m) => m.color)).toEqual(['W', 'B', 'W']);
   });
 });
 
 describe('comparaison à la base', () => {
   it('séquence connue, dans le coin bas-gauche et en miroir (approche F3 = R14 transposé)', async () => {
     const { j } = db();
-    const m = (await j.match(mv('BD4 WF3 BC6'), 'bas-gauche'))!;
+    const m = (await j.match(mv('BD4 WF3 BC6'), 'bottom-left'))!;
     expect(m.flip).toBe(true);
     expect(m.leftAt).toBeNull();
     expect(m.known.map((k) => k.category)).toEqual(['IDEAL', 'IDEAL', 'IDEAL']);
     // suite R17 de la base, ramenée dans le coin et l'orientation de la partie
-    expect(j.continuations(m)).toEqual([{ p: toGtp(fromOje(fromGtp('R17')!, 'bas-gauche', true)), category: 'IDEAL' }]);
+    expect(j.continuations(m)).toEqual([{ p: toGtp(fromOje(fromGtp('R17')!, 'bottom-left', true)), category: 'IDEAL' }]);
   });
   it('erreur signalée, puis sortie de la base', async () => {
     const { j } = db();
-    const m = (await j.match(mv('BQ16 WR15 BS12'), 'haut-droit'))!;
+    const m = (await j.match(mv('BQ16 WR15 BS12'), 'top-right'))!;
     expect(m.known.map((k) => k.category)).toEqual(['IDEAL', 'MISTAKE']);
     expect(m.leftAt).toBe(2);
     expect(j.continuations(m)).toEqual([{ p: 'Q15', category: 'IDEAL' }]);
   });
   it('suit les renvois vers la même position', async () => {
     const { j } = db();
-    const m = (await j.match(mv('BQ16 WR15 BQ15 WQ14'), 'haut-droit'))!;
+    const m = (await j.match(mv('BQ16 WR15 BQ15 WQ14'), 'top-right'))!;
     expect(m.leftAt).toBeNull();
     expect(m.node.description).toBe('Same shape, other order.');
     expect(j.continuations(m)).toEqual([{ p: 'P17', category: 'GOOD' }]);
   });
   it('tenuki reconnu ; suites ailleurs sur le goban écartées ; cache', async () => {
     const { j, calls } = db();
-    const m = (await j.match(mv('BQ16 WR14 BD4'), 'haut-droit'))!;
+    const m = (await j.match(mv('BQ16 WR14 BD4'), 'top-right'))!;
     expect(m.leftAt).toBeNull();                       // BD4 est hors du coin : le coin s'arrête à R14, Noir a joué ailleurs
     expect(j.continuations(m).map((c) => c.p)).toEqual(['O17', 'tenuki']);   // D4 (autre coin) écarté
     const n = calls.length;
-    await j.match(mv('BQ16 WR14'), 'haut-droit');
+    await j.match(mv('BQ16 WR14'), 'top-right');
     expect(calls.length).toBe(n);                      // tout vient du cache
   });
   it('commentaire nettoyé, repères ramenés dans la partie', async () => {
-    expect(cleanDescription(DB[2].description)).toBe('Knight approach The most common approach. (autre position)');
+    expect(cleanDescription(DB[2].description)).toBe('Knight approach The most common approach. (other position)');
     expect(cleanDescription('Play <A:Q10>.<br>Then <B:R13>.', 400, (p) => p.toLowerCase())).toBe('Play [A q10]. Then [B r13].');
     const { j } = db();
-    const m = (await j.match(mv('BD4'), 'bas-gauche'))!;
-    expect(j.describe({ ...m, node: { ...m.node, description: 'see <A:R14>' } })).toBe(`see [A ${toGtp(fromOje(fromGtp('R14')!, 'bas-gauche', m.flip))}]`);
+    const m = (await j.match(mv('BD4'), 'bottom-left'))!;
+    expect(j.describe({ ...m, node: { ...m.node, description: 'see <A:R14>' } })).toBe(`see [A ${toGtp(fromOje(fromGtp('R14')!, 'bottom-left', m.flip))}]`);
   });
 });

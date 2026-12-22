@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gogoai: review your go games with an AI coach</title>
+<meta name="description" content="A free go review app for your computer: an AI coach that shows its moves on the board and checks them with KataGo.">
+<meta property="og:title" content="gogoai">
+<meta property="og:description" content="Review your go games with an AI coach that checks everything it says with KataGo.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #141311; --panel: #1b1a17; --raised: #25231f; --line: #34312b;
+  --ink: #e6e1d6; --muted: #a59c8d; --accent: #dcb35c; --blue: #7fb0e0;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 'Inter', 'Noto Sans', system-ui, sans-serif; }
+/* une langue à la fois ; sans JavaScript, l'anglais */
+html[lang=en] [lang=fr], html[lang=fr] [lang=en] { display: none; }
+.wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+a { color: var(--accent); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+nav .wrap { display: flex; align-items: center; gap: 1.4rem; padding-top: 1.1rem; padding-bottom: 1.1rem; }
+nav .name { display: flex; align-items: center; gap: .6rem; font-weight: 700; font-size: 1.1rem; margin-right: auto; }
+nav a { color: var(--ink); text-decoration: none; }
+nav a:hover { color: var(--accent); }
+nav button { font: inherit; font-size: .95rem; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 6px; padding: .2rem .7rem; cursor: pointer; }
+nav button:hover { border-color: var(--accent); }
+
+.hero { padding: 3.5rem 0 2.5rem; }
+h1 { margin: 0 0 1rem; max-width: 20em; font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
+.lead { max-width: 40em; margin: 0 0 1.8rem; font-size: 1.15rem; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: .8rem; }
+.btn { display: inline-block; padding: .6rem 1.2rem; border-radius: 8px; border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 600; }
+.btn:hover { border-color: var(--accent); }
+.btn.main { background: var(--accent); border-color: var(--accent); color: #1c1507; }
+
+figure { margin: 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+figcaption { margin-top: .7rem; font-size: .95rem; color: var(--muted); max-width: 46em; }
+
+section { padding: 3.5rem 0 0; }
+h2 { margin: 0 0 1.2rem; font-size: 1.7rem; line-height: 1.2; letter-spacing: -.01em; }
+h3 { margin: 0 0 .3rem; font-size: 1.05rem; }
+p { max-width: 42em; }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.8rem 2.5rem; }
+.features p { margin: 0; color: var(--muted); }
+.split { display: grid; grid-template-columns: 1fr 1.6fr; gap: 2.5rem; align-items: center; }
+.split p { color: var(--muted); }
+
+/* l'exemple : question, vérifications, réponse */
+.talk { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1.2rem 1.4rem; max-width: 46rem; }
+.talk .q { margin: 0 0 1rem auto; width: fit-content; max-width: 85%; background: #2d2a24; border-radius: 10px 10px 2px 10px; padding: .45rem .8rem; }
+.talk .tool { font: .85rem/1.7 ui-monospace, monospace; color: var(--muted); border-left: 2px solid var(--line); padding-left: .8rem; overflow-wrap: anywhere; }
+.talk .a { margin: 1rem 0 0; border-left: 2px solid #d98a6a; padding-left: .8rem; }
+.talk .ref { color: var(--accent); font-weight: 600; border-bottom: 1px dotted; }
+
+ul.plain { padding-left: 1.2rem; max-width: 44em; }
+ul.plain li { margin: .35rem 0; }
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.2rem; overflow-x: auto; font: .92rem/1.7 ui-monospace, monospace; }
+pre .c { color: var(--muted); }
+footer { margin-top: 4.5rem; border-top: 1px solid var(--line); padding: 1.8rem 0 2.5rem; font-size: .93rem; color: var(--muted); }
+footer p { margin: .3rem 0; max-width: none; }
+
+@media (max-width: 800px) {
+  .split { grid-template-columns: 1fr; gap: 1.2rem; }
+  .hero { padding-top: 2rem; }
+  nav .wide { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <span class="name"><img src="icon.png" width="32" height="32" alt="">gogoai</span>
+  <a class="wide" href="#install"><span lang="en">Install</span><span lang="fr">Installer</span></a>
+  <a data-repo href="https://figureslibres.io/gitea/bachir/gogoai"><span lang="en">Source code</span><span lang="fr">Code source</span></a>
+  <button type="button" id="lang"><span lang="en">Français</span><span lang="fr">English</span></button>
+</div></nav>
+
+<main class="wrap">
+  <div class="hero">
+    <h1><span lang="en">Review your go games with a coach that checks what it says</span><span lang="fr">Revois tes parties de go avec un coach qui vérifie ce qu'il dit</span></h1>
+    <p class="lead" lang="en">gogoai is a free app for your computer. An AI coach explains your games in plain words, plays its moves on the board, and verifies every reading with KataGo.</p>
+    <p class="lead" lang="fr">gogoai est une application libre pour ton ordinateur. Un coach IA explique tes parties avec des mots simples, joue ses coups sur le goban et vérifie chaque lecture avec KataGo.</p>
+    <div class="actions">
+      <a class="btn main" href="#install"><span lang="en">Install gogoai</span><span lang="fr">Installer gogoai</span></a>
+      <a class="btn" data-repo href="https://figureslibres.io/gitea/bachir/gogoai"><span lang="en">See the source code</span><span lang="fr">Voir le code source</span></a>
+    </div>
+  </div>
+
+  <figure>
+    <img src="review.webp" width="1900" height="963" alt="gogoai window: the chat with the coach, the tree of moves and the board with marked groups">
+    <figcaption lang="en">A real review. The coach shows the better move (1), marks the groups it talks about, and puts the variation in the tree.</figcaption>
+    <figcaption lang="fr">Une vraie revue (ici en anglais). Le coach montre le meilleur coup (1), marque les groupes dont il parle et range la variante dans l'arbre.</figcaption>
+  </figure>
+
+  <section>
+    <h2><span lang="en">Why it needs KataGo</span><span lang="fr">Pourquoi il lui faut KataGo</span></h2>
+    <p lang="en">Language models explain well and read go positions badly. So the coach never has to guess: it asks a tool, then explains the answer. In this review, it checked before speaking:</p>
+    <p lang="fr">Les modèles de langage expliquent bien et lisent mal une position de go. Alors le coach n'a pas à deviner : il interroge un outil, puis explique la réponse. Dans cette revue, il a vérifié avant de parler :</p>
+    <div class="talk">
+      <p class="q"><span lang="en">Review this game: show me the most important moment.</span><span lang="fr">Fais la revue de cette partie : montre-moi le moment le plus important.</span></p>
+      <div class="tool">sente_value K5<br>evaluate_move G11 → −14 vs K5, big mistake<br>group_status K4 → <span lang="en">unsettled: lives if Black plays</span><span lang="fr">à régler : vit si Noir joue</span></div>
+      <p class="a" lang="en">The two black stones with crosses can't be saved after K5. If Black gets K5 first, they live. […] K5 was already the best move at <span class="ref">move 72</span>, and it stayed available for a long time.</p>
+      <p class="a" lang="fr">Les deux pierres noires marquées d'une croix ne peuvent plus être sauvées après K5. Si Noir prend K5 en premier, elles vivent. […] K5 était déjà le meilleur coup au <span class="ref">coup 72</span>, et il est resté disponible longtemps.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2><span lang="en">What you can do with it</span><span lang="fr">Ce que tu peux faire avec</span></h2>
+    <div class="features">
+      <div><h3><span lang="en">Ask about any position</span><span lang="fr">Questionner n'importe quelle position</span></h3>
+        <p lang="en">Why is this group dead? Is this move really sente? Click a point, ask, and the answer appears on the board.</p>
+        <p lang="fr">Pourquoi ce groupe est mort ? Ce coup est-il vraiment sente ? Clique un point, demande, et la réponse s'affiche sur le goban.</p></div>
+      <div><h3><span lang="en">Come back to any variation</span><span lang="fr">Revenir à une variante</span></h3>
+        <p lang="en">The coach's lines and your own trials are saved in one tree. References in the chat are links to the position.</p>
+        <p lang="fr">Les suites du coach et tes essais sont gardés dans un même arbre. Les références du chat ramènent à la position.</p></div>
+      <div><h3><span lang="en">Read ladders and shapes exactly</span><span lang="fr">Lire échelles et formes exactement</span></h3>
+        <p lang="en">Ladders, vital points, false eyes and cutting points are computed, not guessed.</p>
+        <p lang="fr">Échelles, points vitaux, faux yeux et points de coupe sont calculés, pas devinés.</p></div>
+      <div><h3><span lang="en">Check your joseki</span><span lang="fr">Vérifier tes joseki</span></h3>
+        <p lang="en">Each corner is compared with the OGS joseki database: where you left it, and what it suggests.</p>
+        <p lang="fr">Chaque coin est comparé à la base de joseki d'OGS : où tu en es sorti, et ce qu'elle propose.</p></div>
+      <div><h3><span lang="en">Find the mistakes you repeat</span><span lang="fr">Repérer les erreurs qui reviennent</span></h3>
+        <p lang="en">A general conversation covers all your games. The coach notes what it establishes, in a file you can edit.</p>
+        <p lang="fr">Une conversation générale porte sur toutes tes parties. Le coach note ce qu'il a établi, dans un fichier que tu peux corriger.</p></div>
+      <div><h3><span lang="en">Get a second opinion</span><span lang="fr">Demander un second avis</span></h3>
+        <p lang="en">Claude is the main coach. Mistral Vibe can join the same chat and disagree.</p>
+        <p lang="fr">Claude est le coach principal. Mistral Vibe peut rejoindre le même chat, et le contredire.</p></div>
+    </div>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2><span lang="en">Your OGS games, ready to review</span><span lang="fr">Tes parties OGS, prêtes à revoir</span></h2>
+      <p lang="en">Enter your username. KataGo analyses your 19×19 games in the background, most recent first, and new games arrive on their own. When the game you opened is analysed, the coach starts the review.</p>
+      <p lang="fr">Indique ton pseudo. KataGo analyse tes parties 19×19 en fond, les plus récentes d'abord, et les nouvelles arrivent seules. Quand la partie ouverte est analysée, le coach commence la revue.</p>
+    </div>
+    <figure><img src="games.webp" width="1600" height="963" loading="lazy" alt="List of OGS games with results, dates, analysis state and key moments"></figure>
+  </section>
+
+  <section id="install">
+    <h2><span lang="en">Install</span><span lang="fr">Installer</span></h2>
+    <p lang="en">For now gogoai is for people at ease with a terminal. You need:</p>
+    <p lang="fr">Pour l'instant, gogoai s'adresse aux personnes à l'aise avec un terminal. Il faut :</p>
+    <ul class="plain" lang="en">
+      <li>Linux, the only system it has been tested on, and Node.js 20.11 or later</li>
+      <li><a href="https://github.com/lightvector/KataGo/releases">KataGo</a> 1.13 or later, ideally with a graphics card</li>
+      <li><a href="https://claude.com/claude-code">Claude Code</a>, signed in to your own account: reviews count towards its limits</li>
+    </ul>
+    <ul class="plain" lang="fr">
+      <li>Linux, le seul système testé, et Node.js 20.11 ou plus récent</li>
+      <li><a href="https://github.com/lightvector/KataGo/releases">KataGo</a> 1.13 ou plus récent, de préférence avec une carte graphique</li>
+      <li><a href="https://claude.com/claude-code">Claude Code</a>, connecté à ton propre compte : les revues comptent dans ses limites</li>
+    </ul>
+<pre>git clone <span data-clone>https://figureslibres.io/gitea/bachir/gogoai.git</span>
+cd gogoai
+npm install
+scripts/get-network.sh   <span class="c"># <span lang="en">KataGo network, 98 MB</span><span lang="fr">réseau KataGo, 98 Mo</span></span>
+bin/gogoai</pre>
+    <p lang="en">The settings open on first launch. Choose the language, enter your OGS username, and check that KataGo is found.</p>
+    <p lang="fr">Les réglages s'ouvrent au premier lancement. Choisis la langue, indique ton pseudo OGS et vérifie que KataGo est trouvé.</p>
+  </section>
+
+  <section>
+    <h2><span lang="en">Where your data goes</span><span lang="fr">Où vont tes données</span></h2>
+    <p lang="en">Games, analyses, conversations and notes are stored on your computer, and the app only answers to that computer. Your messages and the positions discussed are sent to Anthropic, or to Mistral if you use Vibe, through your own account. OGS receives requests for your public games and for joseki positions.</p>
+    <p lang="fr">Parties, analyses, conversations et notes sont rangées sur ton ordinateur, et l'application ne répond qu'à lui. Tes messages et les positions discutées sont envoyés à Anthropic, ou à Mistral si tu utilises Vibe, par ton propre compte. OGS reçoit des requêtes pour tes parties publiques et pour les positions de joseki.</p>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  <p lang="en">Free software under the GNU GPL, version 3. Board look and move quality thresholds from Online-Go.com's goban library (Apache 2.0).</p>
+  <p lang="fr">Logiciel libre sous GNU GPL version 3. Apparence du goban et seuils de qualité des coups : bibliothèque goban d'Online-Go.com (Apache 2.0).</p>
+  <p lang="en">Not affiliated with OGS, KataGo, Anthropic or Mistral.</p>
+  <p lang="fr">Sans lien avec OGS, KataGo, Anthropic ou Mistral.</p>
+</div></footer>
+
+<script>
+const root = document.documentElement;
+const store = { get: () => { try { return localStorage.getItem('lang'); } catch { return null; } }, set: (l) => { try { localStorage.setItem('lang', l); } catch {} } };
+const asked = new URLSearchParams(location.search).get('lang') || store.get();
+if (asked === 'fr') root.lang = 'fr';
+document.getElementById('lang').onclick = () => { root.lang = root.lang === 'fr' ? 'en' : 'fr'; store.set(root.lang); };
+// sur GitHub Pages (compte.github.io/depot), les liens mènent au dépôt GitHub
+const gh = /^([\w-]+)\.github\.io$/.exec(location.hostname), repo = location.pathname.split('/')[1];
+if (gh && repo) {
+  const url = `https://github.com/${gh[1]}/${repo}`;
+  document.querySelectorAll('[data-repo]').forEach((a) => { a.href = url; });
+  document.querySelector('[data-clone]').textContent = `${url}.git`;
+}
+</script>
+</body>
+</html>

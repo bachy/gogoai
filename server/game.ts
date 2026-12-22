@@ -1,5 +1,6 @@
 import sgf from '@sabaki/sgf';
 import Board from '@sabaki/go-board';
+import { t } from '../shared/i18n.js';
 import { type Color, type Vertex, type Sign, fromSgf, signOf, other } from '../shared/coords.js';
 
 export interface Move { color: Color; v: Vertex | null }
@@ -22,7 +23,7 @@ export interface Game {
 
 export function parseSgf(text: string, id: string, username: string): Game {
   const [root] = sgf.parse(text) as any[];
-  if (!root) throw new Error('SGF vide');
+  if (!root) throw new Error(t('err.badSgf', { id }));
   const d = root.data;
   const one = (k: string) => (d[k]?.[0] ?? '') as string;
   const size = parseInt(one('SZ') || '19', 10);
@@ -38,7 +39,7 @@ export function parseSgf(text: string, id: string, username: string): Game {
   }
   const firstPlayer: Color = moves[0]?.color ?? (handicap.length > 1 ? 'W' : 'B');
   const black = one('PB'), white = one('PW');
-  const u = username.toLowerCase();
+  const u = username.toLowerCase() || null;   // pas de joueur réglé : aucune couleur à lui
   const userColor: Color | null = black.toLowerCase() === u ? 'B' : white.toLowerCase() === u ? 'W' : null;
   return {
     id, size,
@@ -80,9 +81,9 @@ export function play(board: Board, color: Color, v: Vertex | null): PlayResult {
   }
   const sign = signOf(color);
   const a = board.analyzeMove(sign, v);
-  if (a.overwrite) throw new Error('point occupé');
-  if (a.suicide) throw new Error('suicide interdit');
-  if (a.ko) throw new Error('ko : reprise interdite pour l\'instant');
+  if (a.overwrite) throw new Error(t('err.occupied'));
+  if (a.suicide) throw new Error(t('err.suicide'));
+  if (a.ko) throw new Error(t('err.ko'));
   const next = board.makeMove(sign, v);
   const captured: Vertex[] = [];
   for (let y = 0; y < board.height; y++)

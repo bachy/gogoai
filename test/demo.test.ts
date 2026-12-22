@@ -28,7 +28,7 @@ async function run(rows: string[], at: string, own: number) {
 describe('démonstration de statut', () => {
   it('statut d\'après l\'estimation, tentatives du camp en danger, couleurs alternées', async () => {
     const { demo, lines } = await run(['OO...', '.X...', '.....', '.....', '.....'], 'A5', 1);
-    expect(demo.status).toBe('mort');
+    expect(demo.status).toBe('dead');
     expect(demo.trying).toBe('W');
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) l.moves.forEach((m, i) => expect(m.color).toBe(i % 2 ? 'B' : 'W'));
@@ -39,7 +39,7 @@ describe('démonstration de statut', () => {
     const away = lines.filter((l) => toGtp(l.moves[0].v, N) !== 'B5');
     expect(away.length).toBeGreaterThan(0);
     for (const l of away) {
-      expect(l.outcome).toBe('capturé');
+      expect(l.outcome).toBe('captured');
       expect(toGtp(l.moves[1].v, N)).toBe('B5');
     }
   });

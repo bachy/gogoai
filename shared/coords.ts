@@ -1,6 +1,8 @@
 // Coordonnées : vertex [x, y] avec x de gauche à droite, y depuis le HAUT (convention Sabaki/SGF).
 // Notation GTP/humaine : lettres A…T sans I, ligne 1 en bas.
 
+import { t as tr } from './i18n.js';
+
 export type Vertex = [number, number];
 export type Sign = 1 | -1 | 0;
 export type Color = 'B' | 'W';
@@ -17,10 +19,10 @@ export function fromGtp(s: string, size = 19): Vertex | null {
   const t = s.trim().toUpperCase();
   if (t === 'PASS' || t === '') return null;
   const m = /^([A-HJ-Z])(\d{1,2})$/.exec(t);
-  if (!m) throw new Error(`coordonnée invalide : ${s}`);
+  if (!m) throw new Error(tr('err.badPoint', { p: s }));
   const x = LETTERS.indexOf(m[1]);
   const row = parseInt(m[2], 10);
-  if (x < 0 || x >= size || row < 1 || row > size) throw new Error(`hors du goban : ${s}`);
+  if (x < 0 || x >= size || row < 1 || row > size) throw new Error(tr('err.offBoard', { p: s }));
   return [x, size - row];
 }
 
@@ -35,7 +37,8 @@ export function fromSgf(s: string, size = 19): Vertex | null {
 export const signOf = (c: Color): Sign => (c === 'B' ? 1 : -1);
 export const colorOf = (s: Sign): Color => (s === 1 ? 'B' : 'W');
 export const other = (c: Color): Color => (c === 'B' ? 'W' : 'B');
-export const colorName = (c: Color) => (c === 'B' ? 'Noir' : 'Blanc');
+/** Nom donné au coach (ses outils sont en anglais) ; l'interface passe par t(). */
+export const colorName = (c: Color) => (c === 'B' ? 'Black' : 'White');
 
 /** Distance de Chebyshev (« à N cases »). */
 export function dist(a: Vertex | null, b: Vertex | null): number {

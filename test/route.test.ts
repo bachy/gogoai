@@ -41,10 +41,10 @@ describe('promptFor', () => {
 
   it('le nouveau venu reçoit tout ce qu\'il a manqué', () => {
     const p = promptFor(h, 3, 'vibe', 'MSG', false);
-    expect(p).toContain('[bhbh → Claude] @claude fais une review');
-    expect(p).toContain('[Claude · outil] jouer_variante depuis=36');
+    expect(p).toContain('[the player → Claude] @claude fais une review');
+    expect(p).toContain('[Claude · tool] jouer_variante depuis=36');
     expect(p).toContain('[Claude] Le coup 37 est la faute.');
-    expect(p.endsWith('(Message de bhbh :)\nMSG')).toBe(true);
+    expect(p.endsWith('(Message from the player:)\nMSG')).toBe(true);
     expect(p).not.toContain('tu en penses quoi');   // le message courant n'est pas répété
   });
 
@@ -53,7 +53,7 @@ describe('promptFor', () => {
       { role: 'assistant', text: 'Je préfère G3.', who: 'vibe' },
       { role: 'user', text: '@claude il a raison ?', to: ['claude'] }];
     const p = promptFor(h2, 5, 'claude', 'MSG', true);
-    expect(p).toContain('[bhbh → Vibe] @vibe tu en penses quoi ?');
+    expect(p).toContain('[the player → Vibe] @vibe tu en penses quoi ?');
     expect(p).toContain('[Vibe] Je préfère G3.');
     expect(p).not.toContain('fais une review');
     expect(p).not.toContain('Le coup 37');
@@ -61,7 +61,7 @@ describe('promptFor', () => {
 
   it('sans session, un coach reçoit aussi ses propres messages', () => {
     const p = promptFor(h, 3, 'claude', 'MSG', false);
-    expect(p).toContain('[Claude (toi)] Le coup 37 est la faute.');
+    expect(p).toContain('[Claude (you)] Le coup 37 est la faute.');
   });
 
   it('@tous : le second voit la réponse du premier après le message', () => {
@@ -70,10 +70,10 @@ describe('promptFor', () => {
       { role: 'assistant', text: 'Moi.', who: 'claude' },
     ];
     const p = promptFor(h3, 0, 'vibe', 'MSG', true);
-    expect(p).toBe('MSG\n(Réponse déjà donnée à ce message :)\n[Claude] Moi.\n(À toi, Vibe.)');
+    expect(p).toBe('MSG\n(Answer already given to this message:)\n[Claude] Moi.\n(Your turn, Vibe.)');
   });
 
   it('consigne automatique (at = longueur de l\'historique)', () => {
-    expect(promptFor(h, h.length, 'claude', 'AUTO', true)).toContain('[bhbh → Vibe] @vibe tu en penses quoi ?');
+    expect(promptFor(h, h.length, 'claude', 'AUTO', true)).toContain('[the player → Vibe] @vibe tu en penses quoi ?');
   });
 });

@@ -1,200 +1,123 @@
 # <img src="docs/icon.png" width="48" align="top" alt=""> gogoai
 
-Revue de parties de go en local : **chat avec deux coaches à gauche, arbre des variantes au milieu, goban à droite**.
-Les coaches, **Claude** et **Vibe** (Mistral), commentent, posent des marques, jouent des variantes et vérifient tout
-avec **KataGo en local**. Les deux passent par leur CLI et un abonnement (Claude Code, Mistral Vibe), sans clé API.
+**Review your go games with an AI coach that checks everything it says.** English · [Français](README.fr.md)
 
-![Le coach montre un moment clé : la coupe en B11, avec les groupes marqués](docs/revue.webp)
+gogoai runs on your computer. An LLM coach talks with you on the left, the board is on the right, and every reading the
+coach gives is verified with [KataGo](https://github.com/lightvector/KataGo), also running locally.
 
-Le coach montre **un moment à la fois** : il affiche la position, marque les pierres dont il parle, montre le bon coup
-et l'explique, sans devinettes. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
+![The coach shows a key moment on the board: the better move, with the groups it talks about marked](docs/review.webp)
 
-Chaque variante est **enregistrée dans l'arbre de la partie** avec une étiquette stable (V2, V2a…).
-Le coach les cite dans le chat ; un clic réaffiche la position exacte, même longtemps après.
+## What it does
 
-![L'arbre des variantes et les références cliquables du chat](docs/variante.webp)
+- **One moment at a time.** The coach shows a position, marks the stones it talks about, plays the better move and
+  explains it in plain words, for your level.
+- **No made-up readings.** Go is easy to get wrong for an LLM, so the coach has tools: KataGo analysis, group status,
+  sente value, exact ladder reading, eye shapes and false eyes, and the OGS joseki database.
+- **Your OGS games, analysed in the background.** Enter your username: games are listed, downloaded and analysed one
+  after the other, and new ones arrive on their own. The biggest losses of each game become its key moments.
+- **Every variation is kept.** The coach's variations and your own trials go into a tree with stable labels (V2, V2a…).
+  Click "V2.3" or "move 37" in the chat to see that position again.
+- **Patterns across games.** A general conversation covers all your games, and the coach keeps notes on your play that
+  you can read and edit.
+- **One or two coaches.** Claude, and optionally Mistral Vibe for a second opinion: `@claude`, `@vibe`, `@all`.
+- **English and French**, for the interface and for the coach. [Adding a language](#adding-a-language) takes one file.
 
-Sous le chat : joueurs, coup courant, navigation, mode essai et **courbe d'avance** cliquable.
-En haut, trois onglets : la conversation de la partie, la **conversation générale** sur toutes les parties, et la
-liste des **parties**. KataGo analyse en fond toutes les parties 19×19, des plus récentes aux plus anciennes, et les
-nouvelles parties OGS arrivent seules. La liste donne aussi les **moments clés** de la partie affichée, calculés par
-le serveur (pertes, points ignorés plusieurs tours de suite).
+![All OGS games, with the state of their analysis and the key moments of the open game](docs/games.webp)
 
-![Onglet Parties : toutes les parties OGS, état de l'analyse KataGo et moments clés](docs/parties.webp)
+## What you need
 
-## Lancer
+| | |
+|---|---|
+| **Linux** | the only system it has been tested on; macOS may work, Windows probably needs WSL |
+| **Node.js** 20.11 or later | |
+| **[KataGo](https://github.com/lightvector/KataGo/releases)** 1.13 or later | with a GPU version if you can: on a CPU, analysing a whole game takes very long |
+| **[Claude Code](https://claude.com/claude-code)** | installed and signed in. The coach uses your own account and its limits; a review message uses several tool calls |
+| **Chromium or Chrome** | optional, for a window without an address bar |
+| **Mistral Vibe** 3.2 or later | optional, second coach, signed in with `vibe --setup` |
+
+## Install
 
 ```bash
-bin/gogoai              # serveur + fenêtre Chromium (fermer la fenêtre arrête le serveur)
-```
-
-Raccourci dans le menu : `scripts/install-desktop.sh`.
-
-## Installation
-
-Prérequis : Node 20+, `katago` (≥ 1.13, backend CUDA ou OpenCL), Chromium, Claude Code connecté à un abonnement.
-Pour le second coach : Mistral Vibe (≥ 3.2) connecté (`vibe --setup`) ; sans lui, seul `@vibe` échoue.
-
-```bash
+git clone https://figureslibres.io/gitea/bachir/gogoai.git
+cd gogoai
 npm install
-# réseau KataGo (b18 recommandé : https://katagotraining.org/networks/)
-ln -s /chemin/vers/kata1-b18c384nbt-….bin.gz katago/b18.bin.gz
+scripts/get-network.sh      # KataGo network, 98 MB
+bin/gogoai                  # starts the server and opens the window
 ```
 
-Joueur OGS et autres réglages : `config.local.json` (voir Configuration).
+On first launch the settings open: enter your OGS username and check that KataGo is found. Then open a game from the
+**Games** tab. When its analysis is finished, the coach starts the review.
 
-Développement :
+`scripts/install-desktop.sh` adds gogoai to your applications menu. Closing the window stops the server.
+
+## Settings
+
+Everything is behind the ⚙ button: language, OGS account, your level and what you want to work on, KataGo program,
+network and number of visits, coach and models.
+
+![The settings panel](docs/settings.webp)
+
+They are saved in `config.local.json`, which git ignores. A few more options exist only in that file; the full list
+with default values is in [`server/config.ts`](server/config.ts) (port, board size analysed in the background, time
+limits…).
+
+**How long does an analysis take?** With the default 100 visits per move, a 260-move game takes about 10 minutes on a
+GTX 1660 Ti laptop. Lower the visits for a slower GPU.
+
+**KataGo gives NaN or strange results?** The provided `katago/analysis.cfg` turns FP16 off, because it fails on GTX 16xx
+cards. On a recent GPU, setting `useFP16` to `auto` makes it faster.
+
+## What leaves your computer
+
+- **OGS** receives requests for the public games of the username you entered, and for joseki positions.
+- **Anthropic** (and **Mistral** if you use Vibe) receive your messages, the positions discussed and the notes about your
+  play, through the command-line tool you signed in to.
+- Nothing else. The server only listens on `127.0.0.1`. Games, analyses, conversations and notes stay in `data/`.
+
+## Using it
+
+| | |
+|---|---|
+| ↑ ↓ | previous or next move (Shift: 10 moves) |
+| ← → | go from one branch of the tree to the next |
+| Home, End, Escape | start, end, back to the game |
+| Click on the board | shows a point to the coach; in **Trial** mode, plays a stone |
+| **AI moves** | KataGo's candidate moves and the points they lose; hover one to see what follows |
+| **Territory** | who controls what; a square on a stone means it is dead |
+
+Some questions to try: "why is this group dead?", "where did I leave the joseki?", "if they ignore this move, how much do
+I gain?", "which mistake do I repeat most in my last ten games?"
+
+KataGo's status and variations are strong estimates, not proofs. When a line contradicts the estimate, the coach is told
+so and says it.
+
+## Adding a language
+
+1. Copy [`shared/locales/en.ts`](shared/locales/en.ts) and translate the texts. Keep the `{parameters}`, and `||` between
+   singular and plural.
+2. Add it to `LOCALES` in [`shared/i18n.ts`](shared/i18n.ts).
+3. Run `npm test`, which checks that nothing is missing.
+
+The coach then answers in that language: its instructions and tools stay in English.
+
+## Development
 
 ```bash
-npm run dev                  # serveur (tsx watch, port 8787) + Vite (port 5173, proxy /ws)
-scripts/server.sh start|stop|restart   # serveur seul en arrière-plan (log : data/server.log)
-npm test                     # tests (coordonnées, SGF, règles, arbre des variantes, démonstrations, stats, joseki, formes)
+npm run dev          # server and Vite with reload, on http://127.0.0.1:5173
+npm test             # tests, no GPU or network needed
 npm run typecheck
 ```
 
-## Utilisation
+The server is Node and TypeScript (`server/`), the front end Preact and Shudan (`web/`), and what they share is in
+`shared/`. The coach's instructions are in [`prompts/`](prompts/). Code comments are in French; the
+[French README](README.fr.md#architecture) describes the architecture in detail.
 
-- **Onglets** en haut à gauche : « Partie … » (conversation de la partie), « Générale » (conversation sur toutes
-  les parties) et « Parties » (la liste, qui prend la place du chat et de l'arbre ; Échap pour en sortir). 🗑 efface
-  la conversation de l'onglet. À droite, l'indicateur KataGo (parties analysées, jauge, partie en cours) ouvre la liste.
-- **Parties** : toutes les parties OGS de bhbh, de la plus récente à la plus ancienne, filtrables par adversaire, date
-  ou id, ou ouverture d'une autre partie par id/lien. Les moments clés de la partie affichée sont en tête de liste.
-  Ouvrir une partie pas encore analysée lance son analyse KataGo (≈ 10 min pour 260 coups, en cache ensuite) ;
-  la courbe d'avance se remplit au fur et à mesure, les moments clés apparaissent à la fin
-  et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
-- **Analyse de fond de toutes les parties** : KataGo analyse une à une toutes les parties 19×19 de bhbh (assez
-  longues), des plus récentes aux plus anciennes, ouvertes ou non. Le serveur relève les nouvelles parties OGS au
-  démarrage puis toutes les 10 minutes (↻ pour le faire tout de suite) ; une nouvelle partie passe devant les autres,
-  l'analyse en cours lui cède la place et reprendra là où elle s'était arrêtée. Dans la liste : ✓ analysée,
-  pourcentage en cours, · en attente, – hors champ (autre taille, trop courte). **Pause** (onglet Parties) arrête l'analyse de fond
-  (gardé au redémarrage) ; la partie affichée, elle, s'analyse toujours. Index dans `data/library.json`.
-- **Conversation générale** (onglet « Générale ») : une conversation sur l'ensemble des parties, liée à aucune. On y
-  ouvre des parties sans la quitter ; l'onglet « Partie … » mène à la conversation de la partie affichée.
-- **Références vers d'autres parties** : le coach écrit « CoenLoss coup 37 » ou « CoenLoss V4.1 » (étiquette = nom de
-  l'adversaire, plus la date s'il revient). Un clic ouvre cette partie à cette position sans changer de conversation.
-  Un « coup 37 » sans étiquette vise la partie affichée à la fin du message.
-- **Mémoire du joueur** : `data/memoire-joueur.md`, partagée par toutes les conversations et les deux coaches, jointe
-  à leurs consignes. Le coach y note les constats établis (outils `noter`, `oublier`) ; le fichier se corrige à la main.
-- **Deux coaches** : `@claude …` ou `@vibe …` (aussi `@mistral`) choisit le coach, `@tous` fait répondre Claude
-  puis Vibe. Sans `@`, le message va au dernier coach interpellé. La pastille au-dessus du champ montre le
-  destinataire ; un clic passe de Claude à Vibe puis aux deux. Taper `@` propose les coaches (↑ ↓, Tab ou Entrée).
-  Chaque coach reçoit avant ton message ce qui s'est dit sans lui (tes messages, les réponses et les outils
-  de l'autre). Il peut donc donner son avis sur une variante de l'autre (« @vibe tu en penses quoi ? »).
-  Un seul répond à la fois. Vibe est plus lent : 2 à 3 minutes pour une revue, contre quelques secondes pour Claude.
-- **Navigation** : ↑ ↓ le long de la partie ou de la variante (Maj : ±10 coups), ← → d'une branche à l'autre, Origine/Fin,
-  clic sur la courbe, numéro de coup. Les flèches marchent aussi dans la zone de message vide.
-- **Arbre** : tous les coups, une rangée par coup. La partie est à gauche, les variantes du coach (bleu) et tes essais
-  (vert) sont en parallèle, une colonne chacun ; un clic affiche la position. « V2.3 » est la position après la 3e pierre
-  de V2. Une suite déjà jouée rouvre sa variante ; un numéro supprimé n'est jamais réutilisé. Enregistré dans
-  `data/arbres/<id>.json`.
-- **Coups IA** : les coups candidats de KataGo sur le goban, avec les points perdus par rapport au meilleur (bleu), du vert
-  au rouge. « joué » : le coup joué ensuite. Le dernier coup porte sa perte s'il a coûté 1,2 point ou plus. Survoler un
-  candidat montre la suite prévue. Dans une variante, l'analyse se fait à la demande (quelques secondes).
-- **Territoire** : qui contrôle quoi selon KataGo ; un carré sur une pierre signale une pierre morte.
-- **« Pourquoi ce groupe est mort ? »** : le coach ajoute à l'arbre les tentatives sérieuses et leur réfutation
-  (15 à 45 s). Ce sont des estimations de KataGo, pas une preuve ; si une branche contredit l'estimation, le
-  statut est annoncé « douteux ».
-- **Joseki** : « où est-ce que je sors du joseki ? » Le coach compare chaque coin à la base de joseki d'OGS
-  ([Joseki Explorer](https://online-go.com/joseki)) : coups reconnus et leur catégorie (idéal, bon, erreur, piège),
-  premier coup hors base, suites proposées, commentaire de la base. Tenuki compris, les huit orientations d'un coin
-  sont reconnues. Réponses de la base en cache dans `data/oje/`.
-- **Échelles et formes**, calculées exactement, sans IA : le coach lit une échelle coup par coup (suite, casse-échelle,
-  fuite par capture ; pas les filets) et nomme les formes d'un groupe : espaces d'œil (trois en ligne, carré de quatre,
-  cinq massif, six du lapin…) avec leur point vital, vrais et faux yeux, points de coupe, triangles vides.
-- **Clic sur le goban** : montre un point au coach (joint au message suivant).
-- **Essai** : un clic pose une pierre (dans l'arbre) ; « Annuler un coup », « Retour à la partie », Échap.
-- Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · V2.3 … · point montré …]`.
-- **Stop** interrompt la réponse (et le second coach d'un `@tous`) ; la conversation reprend ensuite (`--resume`).
-  Une conversation par partie, plus la conversation générale, avec une session par coach.
+To try a separate instance without touching your data, set `GOGOAI_DATA`, `GOGOAI_CONFIG` and `GOGOAI_PORT`.
 
-## Architecture
+## License and credits
 
-```
-Navigateur (Preact + Shudan) ──WebSocket /ws──┐
-                                              ▼
-              server/main.ts (Node, 127.0.0.1:8787)
-               ├─ session.ts   partie, position affichée, essais, marques → vue poussée au navigateur
-               ├─ overlay.ts   avis de KataGo affiché sur le goban
-               ├─ tree.ts      arbre des variantes, étiquettes, enregistrement
-               ├─ demo.ts      tentatives et réfutations pour un groupe
-               ├─ katago.ts    `katago analysis` (JSON lignes) ; analyse ponctuelle prioritaire :
-               │               elle interrompt l'analyse de fond, qui reprend ensuite
-               ├─ analysis.ts  analyse complète par paquets de 8 tours, cache data/analysis/
-               ├─ stats.ts     pertes, suivis, punitions ratées, points ignorés, moments clés
-               ├─ ogs.ts       liste des parties + SGF (cache data/sgf/)
-               ├─ library.ts   index des parties, étiquettes, analyse de fond, relevé OGS (data/library.json)
-               ├─ memory.ts    mémoire du joueur (data/memoire-joueur.md)
-               ├─ tools.ts     outils du coach (réponses texte courtes) ; `partie` + `coup` : lecture
-               │               d'une autre partie sans toucher au goban
-               ├─ joseki.ts    base de joseki d'OGS : séquence d'un coin, orientations, cache data/oje/
-               ├─ shapes.ts    échelles, espaces d'œil, faux yeux, coupes, triangles vides
-               ├─ mcp.ts       serveur MCP HTTP intégré (/mcp, jeton Bearer)
-               ├─ route.ts     (shared/) destinataires des @, échanges manqués par chaque coach
-               ├─ bridge.ts    interface commune des deux ponts
-               ├─ claude.ts    `claude -p` stream-json, un processus par partie
-               └─ vibe.ts      `vibe -p --output streaming`, un processus par message, `--resume`
-```
+gogoai is free software under the [GNU GPL, version 3](LICENSE).
 
-Le processus `claude` est isolé de la configuration de l'utilisateur :
-`--setting-sources ''` (ni CLAUDE.md, ni hooks, ni plugins), `--tools ''` (aucun outil intégré),
-`--strict-mcp-config` + seulement `mcp__goban__*`, `--permission-mode dontAsk`, dossier de travail vide
-`data/claude-cwd/`. Prompt du coach : `coach.md`.
-
-Vibe tourne avec un `VIBE_HOME` dédié, `data/vibe-home/`, réécrit à chaque démarrage (le jeton MCP change) :
-seul le serveur MCP `goban` y est déclaré, ta config `~/.vibe` n'est pas lue. L'authentification passe par le
-trousseau système. Options : `--enabled-tools 'goban_*'` (les outils s'appellent `mcp_goban.xxx`, mais c'est ce
-motif qui les retient), `--auto-approve`, `--system-prompt-file` (`coach.md` + `coach-vibe.md`, consignes
-propres à Vibe), dossier de travail vide `data/vibe-cwd/`. Le flux n'est pas lettre par lettre : le texte
-arrive par paragraphe. Vibe laisse des journaux en lecture seule dans `data/vibe-home/logs/`.
-
-Les sessions sont rangées dans `data/sessions.json` : `<partie>` pour Claude, `vibe:<partie>` pour Vibe
-(`general` et `vibe:general` pour la conversation générale).
-Chaque élément du chat (`data/chats/`) porte son auteur (`who`) ou ses destinataires (`to`) ; l'historique
-d'avant les deux coaches est attribué à Claude.
-
-## Configuration
-
-Valeurs par défaut dans `server/config.ts`, surchargées par `config.json`, `config.local.json`, puis le fichier
-désigné par `GOGOAI_CONFIG` (instance de test). `GOGOAI_NO_LIBRARY=1` coupe le relevé OGS et l'analyse de fond.
-
-| clé | défaut | rôle |
-|---|---|---|
-| `ogsUser` / `ogsId` | bhbh / 2006163 | joueur OGS |
-| `katago.model` | `katago/b18.bin.gz` | réseau (lien vers celui de KaTrain) |
-| `katago.fullVisits` | 100 | visites par tour, analyse de fond |
-| `katago.pointVisits` | 500 | visites, analyse ponctuelle (≈ 8 s) |
-| `katago.demoVisits` / `demoSeconds` | 120 / 45 | démonstration de statut : visites par position, durée maximale |
-| `library.size` | 19 | analyse de fond : taille de goban retenue |
-| `library.pollMinutes` | 10 | relevé des nouvelles parties OGS (0 : jamais) |
-| `coach` | claude | coach par défaut : premier message sans `@`, revue automatique |
-| `claude.model` | opus | modèle de Claude |
-| `vibe.model` | mistral-5-0-flash | modèle de Vibe |
-| `vibe.maxTurns` / `timeLimit` | 40 / 600 | par message : tours (appels d'outils compris), secondes |
-
-## KataGo sur cette machine (mesuré le 18/12/2026)
-
-- GTX 1660 Ti Max-Q (6 Go, plafonnée à 35 W) : **le FP16 donne des NaN** → `useFP16 = false` dans
-  `katago/analysis.cfg`. OpenCL (binaire KaTrain) : échec `CL_OUT_OF_RESOURCES`.
-- Débit mesuré avec `b18` en FP32 : **≈ 65 visites/s** ; `b40` (zhizi, 824 Mo, dans `/usr/share/katago`) serait
-  environ 4 fois plus lent : non retenu (lien `katago/b40.bin.gz` disponible).
-- Seuils des stats (`THRESH` dans `server/stats.ts`) réglés sur les parties 93442676 et 93439583 : on retrouve
-  72-104 K5 ignoré, 110-146 F16 ignoré et 141-151 G9/H8 ignoré (attendus du plan : 84-104, 118-141, 143-151).
-  Tests dans `test/stats.test.ts`, analyses figées dans `test/fixtures/`. À 100 visites, KataGo rate parfois
-  un point un tour donné : une séquence tolère un tour manquant (`ignoreMaxGap`).
-
-## Crédits
-
-Apparence du goban (fond « Plain », pierres noires « Night », blanches « Plain », ombre) : reprise de la bibliothèque
-[goban](https://github.com/online-go/goban) d'Online-Go.com, licence Apache 2.0, ainsi que les seuils de qualité des coups. `web/stone-black.png` est un rendu de
-leur formule (texte de la licence : `licences/goban-apache-2.0.txt`), `web/stone-white.svg` et les ombres de `web/style.css` sont adaptés de leurs définitions.
-
-## Scripts
-
-- `scripts/mcp-call.sh outil '{"arg":…}'` : appelle un outil MCP du serveur en marche.
-- `scripts/ws-chat.ts "message" [idPartie] [coup]` : envoie un message au coach et affiche le flux
-  (`@vibe …` pour l'autre coach).
-- `scripts/moments.ts <id>` : stats et moments clés d'une partie de test analysée.
-- `scripts/analyze-fixtures.ts` : analyse les parties de test.
-- `scripts/shot.ts sortie.png ["js"] [attente]` : capture de l'interface (Chromium headless, CDP).
-- `GOGOAI_DATA=/tmp/demo GOGOAI_PORT=8788` (et `GOGOAI_DIST` pour un build à part) : instance séparée,
-  utilisée pour les captures du README sans toucher à la vraie conversation.
+The look of the board and the move quality thresholds come from the [goban](https://github.com/online-go/goban) library
+of Online-Go.com, under the [Apache 2.0 license](licences/goban-apache-2.0.txt). The board is drawn by
+[Shudan](https://github.com/SabakiHQ/Shudan). gogoai is not affiliated with OGS, KataGo, Anthropic or Mistral.

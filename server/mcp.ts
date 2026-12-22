@@ -15,7 +15,7 @@ export function makeMcpHandler(getTools: () => ToolDef[], onCall?: (name: string
           onCall?.(t.name, args, text, Date.now() - t0);
           return { content: [{ type: 'text' as const, text }] };
         } catch (e: any) {
-          const text = `erreur : ${e?.message ?? e}`;
+          const text = `error: ${e?.message ?? e}`;
           onCall?.(t.name, args, text, Date.now() - t0);
           return { content: [{ type: 'text' as const, text }], isError: true };
         }

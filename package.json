@@ -1,14 +1,17 @@
 {
   "name": "gogoai",
   "private": true,
+  "description": "Local go game review: an LLM coach that checks everything with KataGo",
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k \"tsx watch server/main.ts\" \"vite\"",
+    "dev": "concurrently -k \"tsx watch server/app.ts\" \"vite\"",
     "build": "vite build",
     "start": "tsx server/main.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
+  "engines": { "node": ">=20.11" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@sabaki/go-board": "^1.5.0",

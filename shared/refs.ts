@@ -1,3 +1,5 @@
+import { LOCALES } from './i18n.js';
+
 // Références de position dans le texte du chat : « V2 », « V2a.3 », « coup 95 », éventuellement précédées
 // de l'étiquette d'une partie (« CoenLoss coup 37 », « CoenLoss V4.1 ») pour viser une autre partie.
 export interface RefHit {
@@ -6,7 +8,9 @@ export interface RefHit {
   game?: string;     // étiquette de partie qui précède la référence, si elle est connue
 }
 
-const BARE = String.raw`\bcoup (\d{1,3})\b|\b(V\d+(?:[a-z]+\d+)*[a-z]*)(?:\.(\d+))?(?![\p{L}\p{N}])`;
+/** « coup 37 », « move 37 » : le mot de chaque langue est reconnu, un historique peut en mêler plusieurs. */
+const MOVE = Object.values(LOCALES).map((l) => { const w = l.strings['ref.move']; return `[${w[0].toUpperCase()}${w[0]}]${w.slice(1)}`; }).join('|');
+const BARE = String.raw`\b(?:${MOVE}) (\d{1,3})\b|\b(V\d+(?:[a-z]+\d+)*[a-z]*)(?:\.(\d+))?(?![\p{L}\p{N}])`;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** labels : étiquettes de parties reconnues devant une référence. */

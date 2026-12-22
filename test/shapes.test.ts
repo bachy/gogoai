@@ -34,7 +34,7 @@ describe('échelle', () => {
     const rows = [...base]; rows[1] = '......X..';
     const r = readLadder(board(rows), at('E5'));
     expect(r.outcome).toBe('escaped');
-    expect(r.reason).toMatchObject({ kind: 'jonction', stone: at('G8') });
+    expect(r.reason).toMatchObject({ kind: 'connection', stone: at('G8') });
   });
   it('une pierre de l\'attaquant sur la route ne la casse pas', () => {
     const rows = [...base]; rows[0] = '........O';
@@ -68,7 +68,7 @@ describe('forme', () => {
     ]);
     const r = analyzeShape(b, at('A2'));
     expect(r.eyes).toHaveLength(1);
-    expect(r.eyes[0].name).toBe('trois en ligne');
+    expect(r.eyes[0].name).toBe('straight three');
     expect(g(r.eyes[0].vital)).toEqual(['C1']);
   });
   it('trois coudé : point vital au coude', () => {
@@ -79,7 +79,7 @@ describe('forme', () => {
       'X..X.....',
     ]);
     const r = analyzeShape(b, at('A1'));
-    expect(r.eyes[0].name).toBe('trois coudé');
+    expect(r.eyes[0].name).toBe('bent three');
     expect(g(r.eyes[0].vital)).toEqual(['B1']);
   });
   it('carré de quatre, cinq massif, six du lapin', () => {
@@ -87,19 +87,19 @@ describe('forme', () => {
       '.........', '.........', '.........', '.........', '.........',
       'XXXX.....', 'X..X.....', 'X..X.....', 'XXXX.....',
     ]), at('A1'));
-    expect(sq.eyes[0].name).toBe('carré de quatre');
+    expect(sq.eyes[0].name).toBe('square four');
     const bulky = analyzeShape(board([
       '.........', '.........', '.........', '.........',
       'XXXX.....', 'X..X.....', 'X..X.....', 'X.XX.....', 'XXX......',
     ]), at('A1'));
-    expect(bulky.eyes[0].name).toBe('cinq massif');
+    expect(bulky.eyes[0].name).toBe('bulky five');
     expect(g(bulky.eyes[0].vital)).toEqual(['B3']);
     const rabbit = analyzeShape(board([
       '.........', '.........', '.........', '.........',
       '.XXX.....', 'XX.XX....', 'X...X....', 'XX..X....', '.XXXX....',
     ]), at('B1'));
     const six = rabbit.eyes.find((e) => e.points.length === 6)!;
-    expect(six.name).toBe('six du lapin');
+    expect(six.name).toBe('rabbity six');
     expect(g(six.vital)).toEqual(['C3']);
   });
   it('faux œil au centre, vrai œil, œil menacé', () => {
@@ -115,16 +115,16 @@ describe('forme', () => {
       '.........',
     ]);
     const e = analyzeShape(b, at('E6')).eyes.find((x) => x.points.length === 1)!;
-    expect(e.verdict).toMatch(/^faux œil/);
+    expect(e.verdict).toMatch(/^false eye/);
     expect(g(e.falseEye!.diagonals)).toEqual(['D6', 'F6']);
     const b2 = board(['.........', '.........', '.........', '....X....', '...X.X...', '....X....', '...X.....', '.........', '.........']);
     const e2 = analyzeShape(b2, at('E6')).eyes[0];
-    expect(e2.verdict).toMatch(/^vrai œil pour l'instant/);
+    expect(e2.verdict).toMatch(/^real eye for now/);
   });
   it('œil au bord : faux dès une diagonale adverse', () => {
     const b = board(['.........', '.........', '.........', '.........', '.........', '.........', '.........', 'XXO......', 'X.X......']);
     const e = analyzeShape(b, at('A1')).eyes[0];
-    expect(e.verdict).toMatch(/^faux œil/);
+    expect(e.verdict).toMatch(/^false eye/);
   });
   it('point de coupe et triangle vide', () => {
     const b = board([

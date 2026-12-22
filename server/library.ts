@@ -8,7 +8,8 @@ import { colorName } from '../shared/coords.js';
 import type { GameItem, LibraryState } from '../shared/protocol.js';
 import { type Game, parseSgf } from './game.js';
 import type { AnalysisStore } from './analysis.js';
-import type { GameListItem, Ogs } from './ogs.js';
+import { type GameListItem, type Ogs, OgsError } from './ogs.js';
+import { shortDate, t } from '../shared/i18n.js';
 
 export interface LibraryOptions {
   user: string;
@@ -17,11 +18,12 @@ export interface LibraryOptions {
   minMoves: number;
   size: number;            // seules les parties de cette taille sont analysées
   pollMinutes: number;     // 0 : pas de relevé automatique
+  ready?: Promise<void>;   // KataGo prêt ; en échec, pas d'analyse de fond
   isOpen: (id: string) => boolean;   // partie affichée : jamais interrompue
 }
 
 interface Meta { moves?: number; skip?: string; done?: string }
-interface Saved { complete: boolean; paused: boolean; lastSync: string | null; games: GameListItem[]; meta: Record<string, Meta> }
+interface Saved { user?: string; complete: boolean; paused: boolean; lastSync: string | null; games: GameListItem[]; meta: Record<string, Meta> }
 
 export class Library extends EventEmitter {
   private games: GameListItem[] = [];          // de la plus récente à la plus ancienne
@@ -43,10 +45,16 @@ export class Library extends EventEmitter {
     super();
     if (existsSync(file)) {
       const s = JSON.parse(readFileSync(file, 'utf8')) as Saved;
-      this.games = s.games ?? []; this.meta = s.meta ?? {}; this.complete = !!s.complete;
-      this.paused = !!s.paused; this.lastSync = s.lastSync ?? null;
+      // index d'un autre compte OGS : on repart de zéro (les analyses déjà faites sont retrouvées sur disque)
+      if (s.user === undefined || s.user === o.user) this.load(s);
+      else this.paused = !!s.paused;
     }
     this.relabel();
+  }
+
+  private load(s: Saved) {
+      this.games = s.games ?? []; this.meta = s.meta ?? {}; this.complete = !!s.complete;
+      this.paused = !!s.paused; this.lastSync = s.lastSync ?? null;
   }
 
   /** Premier relevé, analyse de fond, puis relevé toutes les pollMinutes. */
@@ -66,20 +74,20 @@ export class Library extends EventEmitter {
 
   /** id d'une partie à partir de son id, de son étiquette, ou du nom de l'adversaire s'il n'y a qu'une partie contre lui. */
   resolve(s: string): string {
-    const t = s.trim();
-    if (/^\d+$/.test(t)) return t;
-    const exact = this.idsByLabel.get(t);
+    const q = s.trim();
+    if (/^\d+$/.test(q)) return q;
+    const exact = this.idsByLabel.get(q);
     if (exact) return exact;
-    const low = t.toLowerCase();
+    const low = q.toLowerCase();
     for (const [l, id] of this.idsByLabel) if (l.toLowerCase() === low) return id;
     const vs = this.games.filter((g) => opponent(g)?.toLowerCase() === low);
     if (vs.length === 1) return vs[0].id;
-    if (vs.length > 1) throw new Error(`plusieurs parties contre ${t} : ${vs.slice(0, 8).map((g) => this.label(g.id)).join(', ')}${vs.length > 8 ? '…' : ''}`);
-    throw new Error(`partie inconnue : « ${t} » (id OGS ou étiquette de liste_parties)`);
+    if (vs.length > 1) throw new Error(`several games against ${q}: ${vs.slice(0, 8).map((g) => this.label(g.id)).join(', ')}${vs.length > 8 ? '…' : ''}`);
+    throw new Error(`unknown game: "${q}" (OGS id or label from list_games)`);
   }
 
-  /** Étiquette : l'adversaire ; s'il revient, plus la date (jj/mm/aa) ; plus (2), (3)… le même jour. */
-  private relabel() {
+  /** Étiquette : l'adversaire ; s'il revient, plus la date ; plus (2), (3)… le même jour. */
+  relabel() {
     this.labelsById.clear(); this.idsByLabel.clear();
     const byOpp = new Map<string, GameListItem[]>();
     for (const g of this.games) {
@@ -89,7 +97,7 @@ export class Library extends EventEmitter {
     for (const [opp, gs] of byOpp) {
       if (gs.length === 1) { this.setLabel(gs[0].id, opp); continue; }
       const byDay = new Map<string, GameListItem[]>();
-      for (const g of gs) { const d = day(g.ended); byDay.set(d, [...(byDay.get(d) ?? []), g]); }
+      for (const g of gs) { const d = shortDate(g.ended); byDay.set(d, [...(byDay.get(d) ?? []), g]); }
       for (const [d, same] of byDay) {
         const chrono = [...same].sort((a, b) => a.ended.localeCompare(b.ended));
         chrono.forEach((g, i) => this.setLabel(g.id, `${opp} ${d}${chrono.length > 1 ? ` (${i + 1})` : ''}`));
@@ -120,7 +128,7 @@ export class Library extends EventEmitter {
       this.work();
       return fresh.length;
     } catch (e: any) {
-      this.emit('log', `relevé OGS : ${e?.message ?? e}`);
+      this.emit('log', `OGS sync: ${e?.message ?? e}`);
       throw e;
     } finally {
       this.syncing = false; this.changed(true);
@@ -135,7 +143,7 @@ export class Library extends EventEmitter {
   /** Pourquoi la partie n'est pas analysée (taille, utilisateur absent, trop courte, illisible), sinon null. */
   private skipReason(g: GameListItem): string | null {
     if (g.size !== this.o.size) return `${g.size}×${g.size}`;
-    if (!g.userColor) return 'sans l\'utilisateur';
+    if (!g.userColor) return 'the user is not playing';
     return this.meta[g.id]?.skip ?? null;
   }
 
@@ -160,6 +168,7 @@ export class Library extends EventEmitter {
     if (this.working) return;
     this.working = true;
     try {
+      try { await this.o.ready; } catch { return; }
       while (!this.paused) {
         const it = this.next();
         if (!it) break;
@@ -176,13 +185,13 @@ export class Library extends EventEmitter {
     let game: Game;
     try {
       const text = await this.ogs.sgf(it.id);
-      try { game = parseSgf(text, it.id, this.o.user); } catch { this.skip(it.id, 'illisible'); return true; }
+      try { game = parseSgf(text, it.id, this.o.user); } catch { this.skip(it.id, 'unreadable'); return true; }
     } catch (e: any) {
-      if (/SGF invalide|OGS 4\d\d/.test(String(e?.message))) { this.skip(it.id, 'illisible'); return true; }
-      this.emit('status', `analyse de fond : ${e?.message ?? e}`);
+      if (e instanceof OgsError && e.status >= 400 && e.status < 500 && e.status !== 429) { this.skip(it.id, 'unreadable'); return true; }
+      this.emit('status', t('msg.backgroundFailed', { msg: e?.message ?? String(e) }));
       return false;
     }
-    if (game.moves.length < this.o.minMoves) { this.skip(it.id, 'trop courte', game.moves.length); return true; }
+    if (game.moves.length < this.o.minMoves) { this.skip(it.id, 'too short', game.moves.length); return true; }
     const done = () => { this.meta[it.id] = { moves: game.moves.length, done: this.analysedWith() }; this.save(); };
     const a0 = this.store.peek(game, this.o.visits, false);
     if (a0 && this.store.progress(a0) === 1) { done(); return true; }
@@ -195,7 +204,7 @@ export class Library extends EventEmitter {
       }, () => (this.paused || this.preempt) && !this.o.isOpen(it.id));
       if (this.store.progress(a) === 1) done();
     } catch (e: any) {
-      this.emit('status', `analyse de fond de ${this.label(it.id) ?? it.id} : ${e?.message ?? e}`);
+      this.emit('status', t('msg.backgroundFailed', { msg: `${this.label(it.id) ?? it.id}: ${e?.message ?? e}` }));
       await new Promise((r) => setTimeout(r, 10_000));
     }
     this.running = null;
@@ -224,16 +233,16 @@ export class Library extends EventEmitter {
     return {
       games: this.games.map((g) => this.item(g)),
       done: todo.filter((g) => this.isDone(g.id)).length, total: todo.length,
-      running: this.running?.id ?? null, paused: this.paused, syncing: this.syncing, lastSync: this.lastSync,
+      size: this.o.size, running: this.running?.id ?? null, paused: this.paused, syncing: this.syncing, lastSync: this.lastSync,
     };
   }
 
   /** Une ligne par partie, pour le coach. */
   describe(g: GameListItem): string {
     const it = this.item(g);
-    const res = g.userWon === null ? g.result : `${g.userWon ? 'gagné' : 'perdu'} ${g.result}`;
-    const an = it.analysis === 'done' ? 'analysée' : it.analysis === 'running' ? `analyse ${Math.round(it.progress * 100)} %`
-      : it.analysis === 'queued' ? 'pas encore analysée' : `non analysée (${this.skipReason(g)})`;
+    const res = g.userWon === null ? g.result : `${g.userWon ? 'won' : 'lost'} ${g.result}`;
+    const an = it.analysis === 'done' ? 'analysed' : it.analysis === 'running' ? `analysis ${Math.round(it.progress * 100)}%`
+      : it.analysis === 'queued' ? 'not analysed yet' : `not analysed (${this.skipReason(g)})`;
     return `${it.label} · id ${g.id} · ${g.userColor ? colorName(g.userColor) : '?'} · ${res} · ${g.ended.slice(0, 10)} · ${an}`;
   }
 
@@ -246,7 +255,7 @@ export class Library extends EventEmitter {
   }
 
   private save() {
-    const s: Saved = { complete: this.complete, paused: this.paused, lastSync: this.lastSync, games: this.games, meta: this.meta };
+    const s: Saved = { user: this.o.user, complete: this.complete, paused: this.paused, lastSync: this.lastSync, games: this.games, meta: this.meta };
     writeFileSync(this.file, JSON.stringify(s));
   }
 }
@@ -254,6 +263,3 @@ export class Library extends EventEmitter {
 export function opponent(g: Pick<GameListItem, 'black' | 'white' | 'userColor'>): string | null {
   return g.userColor === 'B' ? g.white : g.userColor === 'W' ? g.black : null;
 }
-
-/** « 2026-12-20T… » → « 20/12/26 ». */
-function day(iso: string): string { return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}`; }

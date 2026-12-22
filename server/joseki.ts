@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { type Color, type Vertex, fromGtp, other, toGtp } from '../shared/coords.js';
 import type { Move } from './game.js';
 
-export type Corner = 'haut-droit' | 'haut-gauche' | 'bas-droit' | 'bas-gauche';
-export const CORNERS: Corner[] = ['haut-gauche', 'haut-droit', 'bas-gauche', 'bas-droit'];
+export type Corner = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
+export const CORNERS: Corner[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 export interface OjeMove { placement: string; category: string; node_id: string }
 export interface OjeNode {
@@ -16,20 +16,20 @@ export interface OjeNode {
 export type Fetcher = (id: string) => Promise<OjeNode>;
 
 const N = 19;
-const CATEGORY: Record<string, string> = { IDEAL: 'idéal', GOOD: 'bon', MISTAKE: 'erreur', TRICK: 'piège', QUESTION: 'douteux' };
+const CATEGORY: Record<string, string> = { IDEAL: 'ideal', GOOD: 'good', MISTAKE: 'mistake', TRICK: 'trick', QUESTION: 'questionable' };
 export const categoryName = (c: string) => CATEGORY[c] ?? c.toLowerCase();
 
 /** Repère de la base : coin ramené en haut à droite, puis transposé (symétrie par la diagonale du coin) si `flip`. */
 export function toOje(v: Vertex, corner: Corner, flip: boolean): Vertex {
   let [x, y] = v;
-  if (corner.endsWith('gauche')) x = N - 1 - x;
-  if (corner.startsWith('bas')) y = N - 1 - y;
+  if (corner.endsWith('left')) x = N - 1 - x;
+  if (corner.startsWith('bottom')) y = N - 1 - y;
   return flip ? [N - 1 - y, N - 1 - x] : [x, y];
 }
 export function fromOje(v: Vertex, corner: Corner, flip: boolean): Vertex {
   let [x, y] = flip ? [N - 1 - v[1], N - 1 - v[0]] as Vertex : v;
-  if (corner.endsWith('gauche')) x = N - 1 - x;
-  if (corner.startsWith('bas')) y = N - 1 - y;
+  if (corner.endsWith('left')) x = N - 1 - x;
+  if (corner.startsWith('bottom')) y = N - 1 - y;
   return [x, y];
 }
 
@@ -125,7 +125,7 @@ export class JosekiExplorer {
       .map((n) => {
         if (n.placement === 'pass') return { p: 'tenuki', category: n.category };
         const v = fromGtp(n.placement, N);
-        if (!v || !inCorner(v, 'haut-droit')) return null;   // coups ailleurs sur le goban : hors sujet ici
+        if (!v || !inCorner(v, 'top-right')) return null;   // coups ailleurs sur le goban : hors sujet ici
         return { p: toGtp(fromOje(v, m.corner, m.flip), N), category: n.category };
       })
       .filter((x): x is { p: string; category: string } => !!x)
@@ -140,7 +140,7 @@ export class JosekiExplorer {
 export function cleanDescription(d: string, max = 400, point: (p: string) => string = (p) => p): string {
   const t = d
     .replace(/<([A-Z]):([A-T]\d{1,2})>/g, (_, l, p) => `[${l} ${point(p)}]`)
-    .replace(/<position:\s*\d+>/gi, '(autre position)')
+    .replace(/<position:\s*\d+>/gi, '(other position)')
     .replace(/<[^>]*>/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^#+\s*/gm, '')
@@ -154,6 +154,6 @@ async function ogsFetcher(id: string): Promise<OjeNode> {
   const r = await fetch(`https://online-go.com/oje/position?id=${encodeURIComponent(id)}`, {
     headers: { 'User-Agent': 'gogoai' }, signal: AbortSignal.timeout(15000),
   });
-  if (!r.ok) throw new Error(`base de joseki d'OGS : HTTP ${r.status}`);
+  if (!r.ok) throw new Error(`OGS joseki database: HTTP ${r.status}`);
   return r.json() as Promise<OjeNode>;
 }

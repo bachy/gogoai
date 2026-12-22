@@ -1,12 +1,19 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { relative, resolve } from 'node:path';
+import { DEFAULT_LANG, isLang, type Lang } from '../shared/i18n.js';
 
 export const ROOT = resolve(import.meta.dirname, '..');
 
 const defaults = {
   port: 8787,
-  ogsUser: 'bhbh',
-  ogsId: 2006163,
+  language: DEFAULT_LANG as Lang,   // interface et réponses des coaches
+  ogsUser: '',
+  ogsId: 0,                         // trouvé à partir de ogsUser quand on l'enregistre dans les réglages
+  player: {
+    level: '',                      // « 12 kyu » : le coach adapte ses explications
+    focus: '',                      // thèmes à travailler, un par ligne
+  },
   katago: {
     bin: 'katago',
     model: 'katago/b18.bin.gz',
@@ -14,7 +21,7 @@ const defaults = {
     fullVisits: 100,   // analyse de fond, par tour
     pointVisits: 500,  // analyse ponctuelle
     boardVisits: 200,  // variantes et territoire affichés sur le goban
-    demoVisits: 120,   // par position, pour demontrer_statut
+    demoVisits: 120,   // par position, pour demonstrate_status
     demoSeconds: 45,   // au-delà, les suites en cours s'arrêtent là
   },
   coach: 'claude' as 'claude' | 'vibe',   // coach par défaut : premier message sans @, revue automatique
@@ -39,19 +46,38 @@ export type Config = typeof defaults;
 function merge<T>(a: T, b: any): T {
   if (!b || typeof b !== 'object') return a;
   const out: any = Array.isArray(a) ? [...(a as any)] : { ...a };
-  for (const k of Object.keys(b)) out[k] = typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge((a as any)[k] ?? {}, b[k]) : b[k];
+  for (const k of Object.keys(b)) out[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? merge((a as any)[k] ?? {}, b[k]) : b[k];
   return out;
 }
 
-export function loadConfig(): Config {
+const readJson = (f: string) => (existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {});
+
+/** Fichier où l'interface enregistre les réglages (GOGOAI_CONFIG : celui d'une instance séparée). */
+export const settingsFile = () => resolve(ROOT, process.env.GOGOAI_CONFIG || 'config.local.json');
+
+/** Chemin d'un fichier réglé : relatif au dossier de l'application, « ~ » accepté. */
+export const resolvePath = (p: string) => resolve(ROOT, p.replace(/^~(?=\/|$)/, homedir()));
+
+/** Réglages tels qu'écrits (chemins non résolus). */
+export function rawConfig(): Config {
   let c = defaults;
-  // GOGOAI_CONFIG : réglages en plus, pour une instance de test (faux KataGo, pas de relevé OGS…)
-  for (const f of ['config.json', 'config.local.json', process.env.GOGOAI_CONFIG].filter(Boolean) as string[]) {
-    const p = resolve(ROOT, f);
-    if (existsSync(p)) c = merge(c, JSON.parse(readFileSync(p, 'utf8')));
-  }
-  if (process.env.GOGOAI_PORT) c.port = parseInt(process.env.GOGOAI_PORT, 10);
-  c.katago.model = resolve(ROOT, c.katago.model);
-  c.katago.config = resolve(ROOT, c.katago.config);
+  for (const f of ['config.json', 'config.local.json', process.env.GOGOAI_CONFIG].filter(Boolean) as string[]) c = merge(c, readJson(resolve(ROOT, f)));
+  if (process.env.GOGOAI_PORT) c = { ...c, port: parseInt(process.env.GOGOAI_PORT, 10) };
+  if (!isLang(c.language)) c = { ...c, language: DEFAULT_LANG };
   return c;
 }
+
+export function loadConfig(): Config {
+  const c = rawConfig();
+  return { ...c, katago: { ...c.katago, model: resolvePath(c.katago.model), config: resolvePath(c.katago.config) } };
+}
+
+/** Ajoute des réglages au fichier de l'utilisateur, sans toucher à ceux qu'il contient déjà. */
+export function saveConfig(patch: object) {
+  const f = settingsFile();
+  writeFileSync(f + '.tmp', JSON.stringify(merge(readJson(f), patch), null, 2) + '\n');
+  renameSync(f + '.tmp', f);
+}
+
+/** Pour l'affichage : relatif au dossier de l'application s'il est dedans. */
+export const settingsFileName = () => { const r = relative(ROOT, settingsFile()); return r.startsWith('..') ? settingsFile() : r; };

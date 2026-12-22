@@ -5,7 +5,7 @@ cat > ~/.local/share/applications/gogoai.desktop <<EOD
 [Desktop Entry]
 Type=Application
 Name=gogoai
-Comment=Revue de parties de go avec Claude et KataGo
+Comment=Go game review with an AI coach and KataGo
 Exec=$DIR/bin/gogoai
 Icon=$DIR/web/public/icon.svg
 Terminal=false

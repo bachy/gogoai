@@ -90,7 +90,7 @@ describe('règles', () => {
   it('suicide interdit, point occupé', () => {
     const b = B(['.X...', 'X....', '.....', '.....', '.....']);
     expect(() => play(b, 'W', [0, 0])).toThrow(/suicide/);
-    expect(() => play(b, 'W', [1, 0])).toThrow(/occupé/);
+    expect(() => play(b, 'W', [1, 0])).toThrow(/occupied/);
   });
   it('ko : reprise immédiate interdite, permise après un autre coup', () => {
     // .XO..
@@ -127,18 +127,18 @@ describe('session et variantes', () => {
     s.userClick(fromGtp('B1')!);
     expect(s.ref).toBe('V1a.2'); // l'essai bifurque, V1 reste intacte
     expect(s.tree.get('V1')!.moves).toHaveLength(2);
-    expect(s.takeUserContext()).toBe("[goban: coup 100 · V1a.2 (essai de l'utilisateur) : N A1, B B1]");
+    expect(s.takeUserContext()).toBe("[goban: move 100 · V1a.2 (user's trial): B A1, W B1]");
     s.undo();
     expect(s.ref).toBe('V1.1');
     expect(s.tree.get('V1a')).toBeUndefined();
     s.essai = false;
     s.userClick(fromGtp('K10')!);
-    expect(s.takeUserContext()).toContain('point montré K10');
+    expect(s.takeUserContext()).toContain('point shown K10');
   });
   it('un coup illégal ne pose rien et ne crée pas de variante', () => {
     const s = at(10);
     const occupied = toGtp(s.game!.moves[0].v);
-    expect(() => s.playVariation(pts('A1', occupied), 'coach')).toThrow(/coup 2/);
+    expect(() => s.playVariation(pts('A1', occupied), 'coach')).toThrow(/move 2/);
     expect(s.tree.revs).toHaveLength(0);
     expect(s.ref).toBe('10');
   });
@@ -172,7 +172,7 @@ describe('session et variantes', () => {
   it('navigation : ordre de l\'arbre, début et fin de branche', () => {
     const s = at(100);
     s.playVariation(pts('A1', 'A2'), 'coach');
-    s.playVariation(pts('B1'), 'user', { from: 'affiche' });
+    s.playVariation(pts('B1'), 'user', { from: 'shown' });
     expect(s.ref).toBe('V1a.3');
     s.goTo(40);
     s.playVariation(pts('A1'), 'coach');
@@ -199,8 +199,8 @@ describe('session et variantes', () => {
     t.goTo(100);
     t.playVariation(pts('A1'), 'coach');
     expect(t.ref).toBe('V3.1');
-    expect(() => t.show('V1')).toThrow(/inconnue/);
-    expect(() => t.show('V2.9')).toThrow(/pas 1/);
+    expect(() => t.show('V1')).toThrow(/unknown/);
+    expect(() => t.show('V2.9')).toThrow(/step 1/);
   });
 });
 
@@ -210,6 +210,7 @@ describe('références dans le chat', () => {
     expect(refs('Regarde V2.3, puis V12a. Et V2a1.4 ?')).toEqual(['V2.3', 'V12a', 'V2a1.4']);
     expect(refs('au coup 95, Noir R2')).toEqual(['95']);
     expect(refs('V2.')).toEqual(['V2']);
+    expect(refs('at move 95, then Move 7; coup 12; remove 3')).toEqual(['95', '7', '12']);   // toutes les langues, historique mêlé
     expect(refs('AV2 Vrai')).toEqual([]);
   });
 

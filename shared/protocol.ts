@@ -1,5 +1,6 @@
 // Messages échangés entre le serveur et le navigateur (WebSocket).
 import type { Color, Vertex, Sign } from './coords.js';
+import type { FieldErrors, SettingsState, SettingValues } from './settings.js';
 
 export type Owner = 'coach' | 'user';
 export type MarkerType = 'label' | 'triangle' | 'square' | 'cross' | 'circle';
@@ -59,6 +60,7 @@ export interface GameItem {
 export interface LibraryState {
   games: GameItem[];
   done: number; total: number;   // parties analysées / à analyser (19×19, assez longues)
+  size: number;                  // taille de goban analysée
   running: string | null;        // id de la partie en cours d'analyse
   paused: boolean;
   syncing: boolean;              // relevé OGS en cours
@@ -79,6 +81,8 @@ export type ServerMsg =
   | { type: 'chat-user'; text: string; ref?: string; game?: string; to: CoachEngine[] }
   | { type: 'chat-history'; items: ChatItem[] }
   | { type: 'status'; text: string; level?: 'info' | 'warn' | 'error' }
+  | { type: 'settings'; settings: SettingsState }
+  | { type: 'settings-saved'; errors?: FieldErrors; restarting?: boolean }
   | { type: 'busy'; busy: boolean; who?: CoachEngine }
   | { type: 'addressee'; who: CoachEngine };   // destinataire d'un message sans @
 
@@ -119,4 +123,5 @@ export type ClientMsg =
   | { type: 'general-chat' }                  // ouvre la conversation générale
   | { type: 'game-chat' }                     // revient à la conversation de la partie affichée
   | { type: 'library-pause'; paused: boolean }
+  | { type: 'save-settings'; values: Partial<SettingValues> }
   | { type: 'library-sync' };                 // relève tout de suite les nouvelles parties OGS

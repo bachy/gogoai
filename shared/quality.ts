@@ -2,7 +2,6 @@
 /** 1 excellent · 2 très bon · 3 bon · 4 imprécision · 5 erreur · 6 gaffe */
 export type Quality = 1 | 2 | 3 | 4 | 5 | 6;
 const LIMITS = [0.2, 0.6, 1.2, 4, 10];
-export const QUALITY_NAMES = ['', 'excellent', 'très bon', 'bon', 'imprécision', 'erreur', 'gaffe'];
 
 export function quality(loss: number): Quality {
   const i = LIMITS.findIndex((l) => loss < l);

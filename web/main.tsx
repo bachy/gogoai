@@ -6,10 +6,21 @@ import './style.css';
 import type { ChatInfo, ChatItem, ClientMsg, CoachEngine, LibraryState, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
 import { author, ENGINE_NAME, mentions } from '../shared/route.js';
 import { findRefs, qualify, type RefHit } from '../shared/refs.js';
-import { fmtLoss, quality, QUALITY_NAMES } from '../shared/quality.js';
+import { fmtLoss, quality } from '../shared/quality.js';
 import { fromGtp, signOf, type Color, type Sign, type Vertex } from '../shared/coords.js';
 import { currentNode, graph, neighbour, type Dir } from '../shared/graph.js';
 import { TreePanel } from './tree.js';
+import { type SaveResult, SettingsPanel } from './settings.js';
+import type { SettingsState } from '../shared/settings.js';
+import { DEFAULT_LANG, getLang, hasKey, isLang, resultText, setLang, shortDate, t } from '../shared/i18n.js';
+
+// langue de la dernière visite, avant même que le serveur ne réponde
+function applyLang(l: unknown) {
+  setLang(isLang(l) ? l : DEFAULT_LANG);
+  document.documentElement.lang = getLang();
+  localStorage.setItem('gogoai-lang', getLang());
+}
+applyLang(localStorage.getItem('gogoai-lang'));
 
 // ---------- connexion ----------
 type Listener = (m: ServerMsg) => void;
@@ -40,15 +51,15 @@ const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
  * labels : étiquettes de parties (« CoenLoss ») → id ; target : référence complète à envoyer au serveur pour une
  * référence trouvée dans le texte, ou null si elle ne mène nulle part.
  */
-function renderText(t: string, labels: Record<string, string>, target: (h: RefHit, id: string | undefined) => string | null) {
-  const esc = escHtml(t);
+function renderText(text: string, labels: Record<string, string>, target: (h: RefHit, id: string | undefined) => string | null) {
+  const esc = escHtml(text);
   const escLabels = new Map(Object.entries(labels).map(([l, id]) => [escHtml(l), id]));
   let html = '', at = 0;
   for (const h of findRefs(esc, escLabels.keys())) {
     const label = esc.slice(h.index, h.index + h.length);
     const to = target(h, h.game ? escLabels.get(h.game) : undefined);
     html += esc.slice(at, h.index) + (to
-      ? `<button class="ref" data-ref="${escHtml(to)}" title="Afficher cette position">${label}</button>`
+      ? `<button class="ref" data-ref="${escHtml(to)}" title="${escHtml(t('chat.showPosition'))}">${label}</button>`
       : label);
     at = h.index + h.length;
   }
@@ -58,7 +69,7 @@ function renderText(t: string, labels: Record<string, string>, target: (h: RefHi
     .replace(/\n/g, '<br>');
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
-const refLabel = (ref: string) => (/^\d/.test(ref) ? `coup ${ref}` : ref);
+const refLabel = (ref: string) => (/^\d/.test(ref) ? `${t('ref.move')} ${ref}` : ref);
 const gameLabel = (labels: Record<string, string>, id: string) => Object.keys(labels).find((l) => labels[l] === id) ?? id;
 
 // ---------- application ----------
@@ -71,12 +82,20 @@ function App() {
   const [statusMsg, setStatus] = useState<{ text: string; level?: string } | null>(null);
   const [library, setLibrary] = useState<LibraryState | null>(null);
   const [chatInfo, setChatInfo] = useState<ChatInfo | null>(null);
+  const [settings, setSettings] = useState<SettingsState | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [saveResult, setSaveResult] = useState<SaveResult | null>(null);
   const [listMode, setListMode] = useState(false);   // liste des parties à la place du chat et de l'arbre
 
   useEffect(() => {
     const l: Listener = (m) => {
       switch (m.type) {
         case 'view': setView(m.view); break;
+        case 'settings':
+          applyLang(m.settings.values.language);
+          setSettings((old) => { if (!old && m.settings.setup) setShowSettings(true); return m.settings; });   // premier lancement
+          break;
+        case 'settings-saved': setSaveResult({ errors: m.errors, restarting: m.restarting }); break;
         case 'library': setLibrary(m.library); break;
         case 'chat-info': setChatInfo(m.chat); break;
         case 'chat-history': setChat(m.items); break;
@@ -122,6 +141,7 @@ function App() {
     return () => window.removeEventListener('keydown', h);
   }, [view]);
 
+  const openSettings = () => { setSaveResult(null); setShowSettings(true); };
   const showList = (on: boolean) => { setListMode(on); if (on && !library) send({ type: 'list-games' }); };
   const general = !!chatInfo?.general;
   const labels = useMemo(() => Object.fromEntries((library?.games ?? []).map((g) => [g.label, g.id])), [library]);
@@ -146,26 +166,27 @@ function App() {
         <header>
           <div class="bar">
             <b>gogoai</b>
-            <span class={'dot ' + (up ? 'on' : 'off')} title={up ? 'connecté' : 'déconnecté'} />
+            <span class={'dot ' + (up ? 'on' : 'off')} title={t(up ? 'connected' : 'disconnected')} />
             <span class="grow" />
-            <KataGoBadge library={library} onClick={() => showList(true)} />
+            <KataGoBadge library={library} settings={settings} onClick={() => showList(true)} onError={openSettings} />
+            <button class="icon" title={t('settings')} aria-label={t('settings')} disabled={!settings} onClick={openSettings}>⚙</button>
           </div>
           <nav class="tabs">
             <button class={'tab' + (!listMode && !general ? ' active' : '')} disabled={!gameTab}
-              title="Conversation propre à cette partie" onClick={() => toChat(false)}>Partie {gameTab ?? ''}</button>
+              title={t('tab.game.title')} onClick={() => toChat(false)}>{t('tab.game', { label: gameTab ?? '' })}</button>
             <button class={'tab' + (!listMode && general ? ' active' : '')}
-              title="Conversation sur l'ensemble de tes parties, liée à aucune" onClick={() => toChat(true)}>Générale</button>
+              title={t('tab.general.title')} onClick={() => toChat(true)}>{t('tab.general')}</button>
             <button class={'tab' + (listMode ? ' active' : '')}
-              title="Toutes tes parties OGS et leur analyse KataGo" onClick={() => showList(true)}>Parties{library ? ` (${library.games.length})` : ''}</button>
+              title={t('tab.games.title')} onClick={() => showList(true)}>{t('tab.games')}{library ? ` (${library.games.length})` : ''}</button>
             <span class="grow" />
             {!listMode && chatInfo && (
-              <button class="icon" title="Effacer cette conversation"
-                onClick={() => confirm(general ? 'Effacer la conversation générale ?' : `Effacer la conversation de la partie ${chatInfo.label} ?`) && send({ type: 'new-chat' })}>🗑</button>
+              <button class="icon" title={t('chat.clear')}
+                onClick={() => confirm(general ? t('chat.clear.general') : t('chat.clear.game', { label: chatInfo.label })) && send({ type: 'new-chat' })}>🗑</button>
             )}
           </nav>
         </header>
         {listMode
-          ? <GamesView library={library} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setListMode(false); }} />
+          ? <GamesView library={library} hasUser={!settings?.setup} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setListMode(false); }} />
           : <Chat items={chat} busy={busy} view={view} labels={labels} />}
         {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
         {!listMode && <Composer busy={busy} hasGame={!!view} addressee={addressee} />}
@@ -175,19 +196,24 @@ function App() {
       <section class="right">
         {view ? <Board view={view} /> : <Empty onOpen={() => showList(true)} />}
       </section>
+      {showSettings && settings && (
+        <SettingsPanel state={settings} busy={!!busy} result={saveResult} onClose={() => setShowSettings(false)}
+          onSave={(values) => { setSaveResult(null); send({ type: 'save-settings', values }); }} />
+      )}
     </div>
   );
 }
 
 /** État de l'analyse de fond, en haut à droite ; un clic ouvre la liste des parties. */
-function KataGoBadge({ library, onClick }: { library: LibraryState | null; onClick: () => void }) {
+function KataGoBadge({ library, settings, onClick, onError }: { library: LibraryState | null; settings: SettingsState | null; onClick: () => void; onError: () => void }) {
+  if (settings?.katago.state === 'error') return <button class="katago failed" onClick={onError} title={t('kata.error', { msg: settings.katago.error ?? '' })}>⚠ KataGo</button>;
   if (!library) return null;
   const running = library.games.find((g) => g.id === library.running);
   const pct = library.total ? library.done / library.total : 0;
-  const state = library.paused ? 'en pause' : running ? `${Math.round(running.progress * 100)} % · ${running.label}` : library.done === library.total ? 'à jour' : '';
+  const state = library.paused ? t('kata.paused') : running ? `${Math.round(running.progress * 100)} % · ${running.label}` : library.done === library.total ? t('kata.upToDate') : '';
   return (
     <button class={'katago' + (library.paused ? ' paused' : running ? ' busy' : '')} onClick={onClick}
-      title={`Analyse KataGo de fond : ${library.done} parties analysées sur ${library.total}${state ? ` · ${state}` : ''}`}>
+      title={`${t('kata.title', { done: library.done, total: library.total })}${state ? ` · ${state}` : ''}`}>
       <span class="label">KataGo {library.done}/{library.total}</span>
       <span class="meter"><span style={{ width: `${Math.round(pct * 100)}%` }} /></span>
       {state && <span class="state">{state}</span>}
@@ -196,14 +222,13 @@ function KataGoBadge({ library, onClick }: { library: LibraryState | null; onCli
 }
 
 function Empty({ onOpen }: { onOpen: () => void }) {
-  return <div class="empty"><p>Aucune partie ouverte.</p><button onClick={onOpen}>Choisir une partie</button><p class="hint">ou demande au coach : « ouvre ma dernière partie »</p></div>;
+  return <div class="empty"><p>{t('empty.none')}</p><button onClick={onOpen}>{t('empty.choose')}</button><p class="hint">{t('empty.hint')}</p></div>;
 }
 
 const ANALYSIS_MARK = { done: '✓', running: '', queued: '·', skipped: '–' };
-const ANALYSIS_TITLE = { done: 'analysée par KataGo', running: 'analyse en cours', queued: 'en attente d\'analyse', skipped: 'pas analysée (autre taille, trop courte ou illisible)' };
 
 /** Liste de toutes les parties : prend la place du chat et de l'arbre. */
-function GamesView({ library, view, onOpen }: { library: LibraryState | null; view: ViewState | null; onOpen: (id: string) => void }) {
+function GamesView({ library, hasUser, view, onOpen }: { library: LibraryState | null; hasUser: boolean; view: ViewState | null; onOpen: (id: string) => void }) {
   const [id, setId] = useState('');
   const [q, setQ] = useState('');
   const [onlyDone, setOnlyDone] = useState(false);
@@ -215,7 +240,7 @@ function GamesView({ library, view, onOpen }: { library: LibraryState | null; vi
     <div class="games-view">
       {view && view.moments.length > 0 && (
         <div class="moments">
-          <div class="title">Moments clés · {library?.games.find((g) => g.id === view.game.id)?.label ?? view.game.id}</div>
+          <div class="title">{t('games.moments')} · {library?.games.find((g) => g.id === view.game.id)?.label ?? view.game.id}</div>
           {view.moments.map((m) => (
             <button class="moment" onClick={() => send({ type: 'goto', n: Math.max(0, m.n - 1) })}>
               {m.label} <span class="loss">-{Math.round(m.loss)}</span>
@@ -224,41 +249,41 @@ function GamesView({ library, view, onOpen }: { library: LibraryState | null; vi
         </div>
       )}
       <div class="toolbar">
-        <input class="search" placeholder="Filtrer : adversaire, date, id" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-        <label class="check"><input type="checkbox" checked={onlyDone} onChange={(e) => setOnlyDone((e.target as HTMLInputElement).checked)} /> analysées</label>
+        <input class="search" placeholder={t('games.filter')} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        <label class="check"><input type="checkbox" checked={onlyDone} onChange={(e) => setOnlyDone((e.target as HTMLInputElement).checked)} /> {t('games.onlyDone')}</label>
         <span class="grow" />
-        <button title="Relever tout de suite les nouvelles parties OGS (sinon toutes les 10 min)" disabled={library?.syncing} onClick={() => send({ type: 'library-sync' })}>
-          {library?.syncing ? 'Relevé OGS…' : '↻ Relever OGS'}
+        <button title={t('games.sync.title')} disabled={!hasUser || library?.syncing} onClick={() => send({ type: 'library-sync' })}>
+          {library?.syncing ? t('games.syncing') : t('games.sync')}
         </button>
       </div>
       {library && (
         <div class="lib-status">
-          <span>Analyse KataGo de fond : <b>{library.done}</b> / {library.total} parties 19×19
-            {library.paused ? ' · en pause' : running ? ` · en cours : ${running.label} ${Math.round(running.progress * 100)} %` : ''}</span>
-          <button onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? '▶ Reprendre' : '⏸ Pause'}</button>
+          <span>{t('games.background', { done: library.done, total: library.total, size: library.size })}
+            {library.paused ? ` · ${t('kata.paused')}` : running ? ` · ${t('games.running', { label: running.label, pct: Math.round(running.progress * 100) })}` : ''}</span>
+          <button onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? t('games.resume') : t('games.pause')}</button>
         </div>
       )}
-      <div class="game head"><span /><span>Adversaire</span><span /><span>Résultat</span><span>Date</span><span>Analyse</span></div>
+      <div class="game head"><span /><span>{t('games.opponent')}</span><span /><span>{t('games.result')}</span><span>{t('games.date')}</span><span>{t('games.analysis')}</span></div>
       <div class="list">
-        {!library && <div class="hint">chargement…</div>}
-        {library && !games.length && <div class="hint">{library.syncing ? 'relevé OGS en cours…' : 'aucune partie'}</div>}
+        {!library && <div class="hint">{t('games.loading')}</div>}
+        {library && !games.length && <div class="hint">{!hasUser ? t('games.noUser') : library.syncing ? t('games.syncing') : t('games.none')}</div>}
         {games.map((g) => {
           const opp = g.userColor === 'B' ? g.white : g.black;
           return (
             <button class={'game' + (view?.game.id === g.id ? ' current' : '')} onClick={() => onOpen(g.id)} title={`${g.label} · id ${g.id}`}>
-              <span class={'res ' + (g.userWon ? 'won' : g.userWon === false ? 'lost' : '')}>{g.userWon ? 'G' : g.userWon === false ? 'P' : '·'}</span>
+              <span class={'res ' + (g.userWon ? 'won' : g.userWon === false ? 'lost' : '')}>{g.userWon ? t('games.won') : g.userWon === false ? t('games.lost') : '·'}</span>
               <span class="opp">{opp}</span>
-              <span class="col" title={g.userColor === 'B' ? 'tu avais Noir' : g.userColor === 'W' ? 'tu avais Blanc' : ''}>{g.userColor === 'B' ? '●' : g.userColor === 'W' ? '○' : ''}</span>
-              <span class="r">{g.size !== 19 ? `${g.size}×${g.size} · ` : ''}{g.result}</span>
-              <span class="d">{g.ended.slice(2, 10).split('-').reverse().join('/')}</span>
-              <span class={'an ' + g.analysis} title={ANALYSIS_TITLE[g.analysis]}>{g.analysis === 'running' ? `${Math.round(g.progress * 100)} %` : ANALYSIS_MARK[g.analysis]}</span>
+              <span class="col" title={g.userColor === 'B' ? t('games.youBlack') : g.userColor === 'W' ? t('games.youWhite') : ''}>{g.userColor === 'B' ? '●' : g.userColor === 'W' ? '○' : ''}</span>
+              <span class="r">{g.size !== 19 ? `${g.size}×${g.size} · ` : ''}{resultText(g.result)}</span>
+              <span class="d">{shortDate(g.ended)}</span>
+              <span class={'an ' + g.analysis} title={t(`an.${g.analysis}`)}>{g.analysis === 'running' ? `${Math.round(g.progress * 100)} %` : ANALYSIS_MARK[g.analysis]}</span>
             </button>
           );
         })}
       </div>
       <form class="byid" onSubmit={(e) => { e.preventDefault(); if (id.trim()) onOpen(id.trim().replace(/\D+/g, '')); }}>
-        <input placeholder="Autre partie OGS : id ou lien" value={id} onInput={(e) => setId((e.target as HTMLInputElement).value)} />
-        <button>Ouvrir</button>
+        <input placeholder={t('games.byId')} value={id} onInput={(e) => setId((e.target as HTMLInputElement).value)} />
+        <button>{t('games.open')}</button>
       </form>
     </div>
   );
@@ -286,15 +311,15 @@ function Chat({ items, busy, view, labels }: { items: ChatItem[]; busy: CoachEng
   }, [items, busy]);
   return (
     <div class="chat" ref={ref} onClick={onClick} onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-      {items.length === 0 && <div class="hint center">Pose une question au coach. Exemple : « fais-moi la revue de cette partie ».</div>}
+      {items.length === 0 && <div class="hint center">{t('chat.empty')}</div>}
       {items.map((it, i) => {
-        if (it.role === 'tool') return <div class={'msg tool ' + author(it)}>{it.text}</div>;
+        if (it.role === 'tool') return <div class={'msg tool ' + author(it)} title={it.text}>{toolText(it.text)}</div>;
         const to = it.ref && target(it.ref, it.game);
         const away = it.game && it.game !== view?.game.id;
-        const at = to && <button class="at" data-ref={to} title="Revenir à la position de ce message">↪ {away ? `${gameLabel(labels, it.game!)} ` : ''}{refLabel(it.ref!)}</button>;
+        const at = to && <button class="at" data-ref={to} title={t('chat.backTo')}>↪ {away ? `${gameLabel(labels, it.game!)} ` : ''}{refLabel(it.ref!)}</button>;
         if (it.role === 'user') return (
           <div class="msg user">
-            {it.to && <span class="to">→ {it.to.map((e) => ENGINE_NAME[e]).join(' et ')}</span>}
+            {it.to && <span class="to">→ {it.to.map((e) => ENGINE_NAME[e]).join(` ${t('and')} `)}</span>}
             {render(it)}{at}
           </div>
         );
@@ -311,6 +336,13 @@ function Chat({ items, busy, view, labels }: { items: ChatItem[]; busy: CoachEng
   );
 }
 
+/** « go_to_move n=36 » → « go to move n=36 », dans la langue de l'interface. */
+function toolText(s: string): string {
+  const [name, ...rest] = s.split(' ');
+  const k = `tool.${name}`;
+  return hasKey(k) ? [t(k), ...rest].join(' ') : s;
+}
+
 /** Le nom du coach s'affiche à chaque changement d'interlocuteur. */
 function newSpeaker(items: ChatItem[], i: number): boolean {
   for (let k = i - 1; k >= 0; k--) {
@@ -320,16 +352,18 @@ function newSpeaker(items: ChatItem[], i: number): boolean {
   return true;
 }
 
-const MENTIONS = ['claude', 'vibe', 'tous'] as const;
-type Target = CoachEngine | 'tous';
-const TARGET_NAME: Record<Target, string> = { ...ENGINE_NAME, tous: 'Claude et Vibe' };
+type Target = CoachEngine | 'all';
+const TARGETS: Target[] = ['claude', 'vibe', 'all'];
+/** Mot à écrire après @ ; le serveur comprend « all » dans toutes les langues de l'interface. */
+const mention = (o: Target) => (o === 'all' ? t('mention.all') : o);
+const targetName = (o: Target) => (o === 'all' ? `Claude ${t('and')} Vibe` : ENGINE_NAME[o]);
 
 /** Mot « @… » en cours de frappe juste avant le curseur. */
 function mentionAt(text: string, caret: number): { start: number; options: Target[] } | null {
   const m = /(^|\s)@(\w*)$/.exec(text.slice(0, caret));
   if (!m) return null;
   const q = m[2].toLowerCase();
-  const options = MENTIONS.filter((o) => o.startsWith(q) && o !== q);
+  const options = TARGETS.filter((o) => mention(o).startsWith(q) && mention(o) !== q);
   return options.length ? { start: caret - q.length - 1, options } : null;
 }
 
@@ -344,26 +378,25 @@ function Composer({ busy, hasGame, addressee }: { busy: CoachEngine | false; has
   const chosen: Target = target ?? addressee;
   const cited = mentions(text);
   const mentioned = cited.length > 0;
-  const shown: CoachEngine[] = mentioned ? cited : chosen === 'tous' ? ['claude', 'vibe'] : [chosen];
+  const shown: CoachEngine[] = mentioned ? cited : chosen === 'all' ? ['claude', 'vibe'] : [chosen];
 
   const submit = () => {
-    const t = text.trim();
-    if (!t || busy) return;
+    const msg = text.trim();
+    if (!msg || busy) return;
     // destinataire choisi d'un clic : ajouté en mention si le message n'en a pas
-    send({ type: 'chat', text: !mentioned && target && target !== addressee ? `@${target} ${t}` : t });
+    send({ type: 'chat', text: !mentioned && target && target !== addressee ? `@${mention(target)} ${msg}` : msg });
     setText(''); setMenu(null); setTarget(null);
   };
   const cycle = () => {
-    const order: Target[] = ['claude', 'vibe', 'tous'];
-    setTarget(order[(order.indexOf(chosen) + 1) % order.length]);
+    setTarget(TARGETS[(TARGETS.indexOf(chosen) + 1) % TARGETS.length]);
     area.current?.focus();
   };
   const pick = (o: Target) => {
     if (!menu) return;
     const caret = area.current?.selectionStart ?? text.length;
-    const next = text.slice(0, menu.start) + `@${o} ` + text.slice(caret);
+    const next = text.slice(0, menu.start) + `@${mention(o)} ` + text.slice(caret);
     setText(next); setMenu(null);
-    const pos = menu.start + o.length + 2;
+    const pos = menu.start + mention(o).length + 2;
     requestAnimationFrame(() => area.current?.setSelectionRange(pos, pos));
   };
   const onInput = (e: Event) => {
@@ -393,25 +426,25 @@ function Composer({ busy, hasGame, addressee }: { busy: CoachEngine | false; has
           <div class="mentions">
             {menu.options.map((o, k) => (
               <button class={'mention ' + o + (k === menu.sel ? ' sel' : '')} onMouseDown={(e) => { e.preventDefault(); pick(o); }}>
-                @{o} <span class="muted">{TARGET_NAME[o]}</span>
+                @{mention(o)} <span class="muted">{targetName(o)}</span>
               </button>
             ))}
           </div>
         )}
-        <button class="dest" onClick={cycle} disabled={mentioned} title={mentioned ? 'Destinataire donné par les @ du message' : 'Changer de destinataire (ou écris @claude, @vibe, @tous)'}>
+        <button class="dest" onClick={cycle} disabled={mentioned} title={mentioned ? t('composer.dest.fixed') : t('composer.dest')}>
           → {shown.map((e, k) => <>{k > 0 && '+'}<span class={'name ' + e}>{ENGINE_NAME[e]}</span></>)}
         </button>
         <textarea
           ref={area}
           value={text}
-          placeholder={hasGame ? 'Message (Entrée pour envoyer, Maj+Entrée pour aller à la ligne, @ pour choisir le coach)' : 'Message au coach… (@ pour choisir le coach)'}
+          placeholder={t(hasGame ? 'composer.placeholder' : 'composer.placeholder.empty')}
           onInput={onInput}
           onKeyDown={onKeyDown}
           onBlur={() => setMenu(null)}
           rows={3}
         />
       </div>
-      {busy ? <button class="stop" onClick={() => send({ type: 'stop' })}>Stop</button> : <button onClick={submit} disabled={!text.trim()}>Envoyer</button>}
+      {busy ? <button class="stop" onClick={() => send({ type: 'stop' })}>{t('composer.stop')}</button> : <button onClick={submit} disabled={!text.trim()}>{t('composer.send')}</button>}
     </div>
   );
 }
@@ -459,7 +492,7 @@ function Board({ view }: { view: ViewState }) {
     for (const c of ai.cands) if (!marked.has(String(c.v))) put(c.v, c.best ? 9 : quality(c.loss), fmtLoss(c.loss));
     if (p && !marked.has(String(p.v))) {
       const best = ai.cands.some((c) => c.best && String(c.v) === String(p.v));
-      put(p.v, 10 + (best ? 9 : p.loss === null ? 0 : quality(p.loss)), 'joué' + (p.loss === null ? '' : `\n${fmtLoss(p.loss)}`));
+      put(p.v, 10 + (best ? 9 : p.loss === null ? 0 : quality(p.loss)), t('board.played') + (p.loss === null ? '' : `\n${fmtLoss(p.loss)}`));
     }
     if (ai.last && quality(ai.last.loss) >= 4) put(ai.last.v, 20 + quality(ai.last.loss), fmtLoss(ai.last.loss));
     return m;
@@ -521,45 +554,45 @@ function Controls({ view }: { view: ViewState }) {
       <div class="info">
         <span><span class="stone b" />{g.black}</span>
         <span><span class="stone w" />{g.white}</span>
-        <span class="muted">{g.result} · komi {g.komi}</span>
+        <span class="muted">{resultText(g.result)} · komi {g.komi}</span>
         <span class="grow" />
-        <span class="muted">prisonniers ●{view.captures.B} ○{view.captures.W}</span>
+        <span class="muted">{t('ctl.prisoners')} ●{view.captures.B} ○{view.captures.W}</span>
       </div>
       <div class="info">
-        <span>coup <b>{view.n}</b>/{g.total}{cur && <> · <b>{cur.rev}.{cur.step}</b>/{cur.end} ({cur.owner === 'user' ? 'essai' : 'coach'})</>}</span>
-        <span>trait <span class={'stone ' + (view.toPlay === 'B' ? 'b' : 'w')} /></span>
+        <span>{t('ctl.move')} <b>{view.n}</b>/{g.total}{cur && <> · <b>{cur.rev}.{cur.step}</b>/{cur.end} ({t(cur.owner === 'user' ? 'trial' : 'coach')})</>}</span>
+        <span>{t('ctl.toPlay')} <span class={'stone ' + (view.toPlay === 'B' ? 'b' : 'w')} /></span>
         <span class="grow" />
-        {view.show.ai && view.ai?.last && quality(view.ai.last.loss) >= 4 && <span class={`q q${quality(view.ai.last.loss)}`}>{QUALITY_NAMES[quality(view.ai.last.loss)]} {fmtLoss(view.ai.last.loss)}</span>}
-        {view.analysisProgress === 1 && view.show.ai && view.ai && !view.ai.ready && <span class="muted">KataGo réfléchit…</span>}
-        {view.analysisProgress < 1 && <span class="muted">analyse {Math.round(view.analysisProgress * 100)} %</span>}
+        {view.show.ai && view.ai?.last && quality(view.ai.last.loss) >= 4 && <span class={`q q${quality(view.ai.last.loss)}`}>{t(`quality.${quality(view.ai.last.loss)}`)} {fmtLoss(view.ai.last.loss)}</span>}
+        {view.analysisProgress === 1 && view.show.ai && view.ai && !view.ai.ready && <span class="muted">{t('kata.thinking')}</span>}
+        {view.analysisProgress < 1 && <span class="muted">{t('ctl.analysis', { pct: Math.round(view.analysisProgress * 100) })}</span>}
       </div>
       <div class="nav">
-        <button title="Début (Origine)" onClick={nav('start')}>⏮</button>
-        <button title="-10 (Maj+↑)" onClick={() => send({ type: 'goto', n: view.n - 10 })}>«</button>
-        <button title="Précédent (↑)" onClick={() => move(view, 'up')}>◀</button>
+        <button title={t('ctl.start')} onClick={nav('start')}>⏮</button>
+        <button title={t('ctl.back10')} onClick={() => send({ type: 'goto', n: view.n - 10 })}>«</button>
+        <button title={t('ctl.prev')} onClick={() => move(view, 'up')}>◀</button>
         <MoveInput n={view.n} total={g.total} />
-        <button title="Suivant (↓)" onClick={() => move(view, 'down')}>▶</button>
-        <button title="+10 (Maj+↓)" onClick={() => send({ type: 'goto', n: view.n + 10 })}>»</button>
-        <button title="Fin" onClick={nav('end')}>⏭</button>
+        <button title={t('ctl.next')} onClick={() => move(view, 'down')}>▶</button>
+        <button title={t('ctl.fwd10')} onClick={() => send({ type: 'goto', n: view.n + 10 })}>»</button>
+        <button title={t('ctl.end')} onClick={nav('end')}>⏭</button>
         <span class="sep" />
-        <label class={'toggle' + (view.essai ? ' on' : '')} title="Mode essai : un clic pose une pierre (sinon un clic montre un point au coach)">
-          <input type="checkbox" checked={view.essai} onChange={(e) => send({ type: 'essai', on: (e.target as HTMLInputElement).checked })} /> Essai
+        <label class={'toggle' + (view.essai ? ' on' : '')} title={t('ctl.trial.title')}>
+          <input type="checkbox" checked={view.essai} onChange={(e) => send({ type: 'essai', on: (e.target as HTMLInputElement).checked })} /> {t('ctl.trial')}
         </label>
-        <label class={'toggle' + (view.show.ai ? ' on' : '')} title={'Coups de KataGo, avec les points perdus.\nBleu : le meilleur ; vert : bon ; jaune : imprécision ; orange : erreur ; rouge : gaffe.\nSurvole un coup pour voir la suite prévue.'}>
-          <input type="checkbox" checked={view.show.ai} onChange={(e) => send({ type: 'overlay', ai: (e.target as HTMLInputElement).checked })} /> Coups IA
+        <label class={'toggle' + (view.show.ai ? ' on' : '')} title={t('ctl.ai.title')}>
+          <input type="checkbox" checked={view.show.ai} onChange={(e) => send({ type: 'overlay', ai: (e.target as HTMLInputElement).checked })} /> {t('ctl.ai')}
         </label>
-        <label class={'toggle' + (view.show.territory ? ' on' : '')} title="Territoire estimé par KataGo ; un carré sur une pierre : elle est morte">
-          <input type="checkbox" checked={view.show.territory} onChange={(e) => send({ type: 'overlay', territory: (e.target as HTMLInputElement).checked })} /> Territoire
+        <label class={'toggle' + (view.show.territory ? ' on' : '')} title={t('ctl.territory.title')}>
+          <input type="checkbox" checked={view.show.territory} onChange={(e) => send({ type: 'overlay', territory: (e.target as HTMLInputElement).checked })} /> {t('ctl.territory')}
         </label>
       </div>
       {cur && (
         <div class="nav">
-          {cur.canUndo && <button onClick={() => send({ type: 'undo' })}>Annuler un coup</button>}
-          <button title="Échap" onClick={() => send({ type: 'back-to-game' })}>Retour à la partie</button>
-          {view.markCount > 0 && <button onClick={() => send({ type: 'clear-marks' })}>Effacer les marques</button>}
+          {cur.canUndo && <button onClick={() => send({ type: 'undo' })}>{t('ctl.undo')}</button>}
+          <button title={t('ctl.backToGame.title')} onClick={() => send({ type: 'back-to-game' })}>{t('ctl.backToGame')}</button>
+          {view.markCount > 0 && <button onClick={() => send({ type: 'clear-marks' })}>{t('ctl.clearMarks')}</button>}
         </div>
       )}
-      <LeadCurve curve={view.curve} n={view.n} who={userName ?? 'Noir'} moments={view.moments} />
+      <LeadCurve curve={view.curve} n={view.n} who={userName ?? t('black')} moments={view.moments} />
     </div>
   );
 }
@@ -576,7 +609,7 @@ function MoveInput({ n, total }: { n: number; total: number }) {
 function LeadCurve({ curve, n, who, moments }: { curve: (number | null)[]; n: number; who: string; moments: ViewState['moments'] }) {
   const W = 1000, H = 90;
   const [hover, setHover] = useState<number | null>(null);
-  if (!curve.length) return <div class="curve empty-curve">courbe d'avance : analyse en attente…</div>;
+  if (!curve.length) return <div class="curve empty-curve">{t('curve.waiting')}</div>;
   const vals = curve.filter((x): x is number => x !== null);
   const maxAbs = Math.max(10, ...vals.map(Math.abs));
   const x = (i: number) => (i / Math.max(1, curve.length - 1)) * W;
@@ -613,7 +646,7 @@ function LeadCurve({ curve, n, who, moments }: { curve: (number | null)[]; n: nu
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} class="hover" />}
       </svg>
       <div class="curve-label">
-        {hover !== null ? `coup ${hover} · ${who} ${hv === null ? '?' : (hv > 0 ? '+' : '') + hv}` : `avance de ${who} (au-dessus : devant)`}
+        {hover !== null ? t('curve.at', { n: hover, who, lead: hv === null ? '?' : (hv > 0 ? '+' : '') + hv }) : t('curve.lead', { who })}
       </div>
     </div>
   );

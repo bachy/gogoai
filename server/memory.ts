@@ -2,10 +2,10 @@
 // Le coach y note ce qu'il a établi sur le jeu de l'utilisateur ; l'utilisateur peut le relire et le corriger.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-export const SECTIONS = { faiblesse: 'Faiblesses', progres: 'Progrès', travail: 'Travaillé ensemble', autre: 'Notes' } as const;
+export const SECTIONS = { weakness: 'Weaknesses', progress: 'Progress', work: 'Worked on together', other: 'Notes' } as const;
 export type Section = keyof typeof SECTIONS;
 
-const HEAD = '# Mémoire du joueur\n\nNotes des coaches sur le jeu de bhbh, partagées entre toutes les conversations. Modifiable à la main.\n';
+const HEAD = '# Player memory\n\nNotes from the coaches about your play, shared by all conversations. You can edit this file.\n';
 
 export class PlayerMemory {
   constructor(readonly file: string) {}
@@ -16,7 +16,7 @@ export class PlayerMemory {
   forPrompt(): string {
     const t = this.read().trim();
     if (!/^- /m.test(t)) return '';
-    return `\n\n## Mémoire du joueur (notes des conversations passées, fichier ${this.file})\n\n${t.replace(/^# .*\n+/, '')}\n`;
+    return `## Player memory (notes from past conversations)\n\n${t.replace(/^# .*\n+/, '')}\n`;
   }
 
   /** Ajoute une ligne datée en fin de section (créée au besoin). */
@@ -37,7 +37,7 @@ export class PlayerMemory {
   /** Retire les lignes qui contiennent `fragment` ; renvoie celles retirées. */
   forget(fragment: string): string[] {
     const f = fragment.trim();
-    if (f.length < 4) throw new Error('fragment trop court (4 caractères au moins)');
+    if (f.length < 4) throw new Error('fragment too short (at least 4 characters)');
     const lines = this.read().split('\n');
     const gone = lines.filter((l) => l.startsWith('- ') && l.includes(f));
     if (gone.length) writeFileSync(this.file, lines.filter((l) => !gone.includes(l)).join('\n'));

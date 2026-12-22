@@ -13,6 +13,8 @@ import { type PlayerMemory, SECTIONS, type Section } from './memory.js';
 import type { Rev } from './tree.js';
 import { GroupDemo, type Demo, type Line } from './demo.js';
 import type { Config } from './config.js';
+import { userName } from './prompt.js';
+import { t } from '../shared/i18n.js';
 import { categoryName, CORNERS, type Corner, inCorner, type JosekiExplorer } from './joseki.js';
 import { analyzeShape, readLadder } from './shapes.js';
 
@@ -22,6 +24,9 @@ export interface ToolDef {
   shape: z.ZodRawShape;
   run: (args: any) => Promise<string>;
 }
+
+const liberties = (n: number) => `${n} libert${n === 1 ? 'y' : 'ies'}`;
+const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export class Coach {
   private gameList: GameListItem[] = [];
@@ -37,11 +42,11 @@ export class Coach {
     private memory: PlayerMemory | null = null,
   ) {}
 
-  /** Coach lié à une partie qui n'est pas affichée (outils en lecture, paramètre `partie`), gardé quelques minutes. */
+  /** Coach lié à une partie qui n'est pas affichée (outils en lecture, paramètre `game`), gardé quelques minutes. */
   private headless = new Map<string, { coach: Coach; at: number }>();
 
-  private async offscreen(partie: string, coup?: number): Promise<Coach> {
-    const id = this.library ? this.library.resolve(partie) : partie.trim();
+  private async offscreen(game: string, move?: number): Promise<Coach> {
+    const id = this.library ? this.library.resolve(game) : game.trim();
     const now = Date.now();
     for (const [k, v] of this.headless) if (now - v.at > 10 * 60_000) this.headless.delete(k);
     let h = this.headless.get(id);
@@ -55,7 +60,7 @@ export class Coach {
       this.headless.set(id, h);
     }
     h.at = now;
-    h.coach.s.goTo(coup ?? h.coach.s.total);
+    h.coach.s.goTo(move ?? h.coach.s.total);
     return h.coach;
   }
 
@@ -67,15 +72,15 @@ export class Coach {
   private g(): Game { return this.s.requireGame(); }
   private pt(p: string): Vertex {
     const v = fromGtp(p, this.g().size);
-    if (!v) throw new Error(`point attendu, pas « ${p} »`);
+    if (!v) throw new Error(`a point is expected, not "${p}"`);
     return v;
   }
   private gtp(v: Vertex | null) { return toGtp(v, this.g().size); }
   /** Couleur de référence pour l'avance : l'utilisateur (ou Noir). */
   private ref(): Color { return this.g().userColor ?? 'B'; }
-  private refName(): string { return this.g().userColor ? this.cfg.ogsUser : 'Noir'; }
+  private refName(): string { return this.g().userColor ? userName(this.cfg) : 'Black'; }
   private leadRef(leadBlack: number) { return leadBlack * signOf(this.ref()); }
-  private who(c: Color) { return c === this.g().userColor ? `${colorName(c)} (${this.cfg.ogsUser})` : colorName(c); }
+  private who(c: Color) { return c === this.g().userColor ? `${colorName(c)} (${userName(this.cfg)})` : colorName(c); }
 
   /** Analyse ponctuelle de la position affichée (+ coups supplémentaires). */
   private async analyze(extra: Move[] = [], opts: { visits?: number; ownership?: boolean; toPlay?: Color } = {}): Promise<KResponse> {
@@ -127,7 +132,7 @@ export class Coach {
       this.library?.noteAnalysed(g);
       if (this.s.game === g) this.s.emit('analysed', cached);
     })
-      .catch((e) => this.s.emit('status', `analyse : ${e.message}`));
+      .catch((e) => this.s.emit('status', t('msg.analysisFailed', { msg: e.message })));
     this.s.changed();
   }
 
@@ -148,190 +153,190 @@ export class Coach {
   // ---------- outils ----------
 
   tools(): ToolDef[] {
-    const P = z.string().describe('point en notation goban, ex. K10 (lettres sans I, ligne 1 en bas)');
+    const user = userName(this.cfg);
+    const P = z.string().describe('point in board notation, e.g. K10 (letters without I, row 1 at the bottom)');
     const list: ToolDef[] = [
       {
-        name: 'liste_parties',
-        description: 'Liste les parties OGS de l\'utilisateur, de la plus récente à la plus ancienne : étiquette (à écrire devant une référence, « CoenLoss coup 37 »), id, couleur, résultat, date, état de l\'analyse de fond.',
+        name: 'list_games',
+        description: `Lists ${user}'s OGS games, most recent first: label (to write before a reference, "CoenLoss ${t('ref.move')} 37"), id, color, result, date, state of the background analysis.`,
         shape: {
-          n: z.number().int().min(1).max(200).optional().describe('nombre de parties (défaut 10)'),
-          analysees: z.boolean().optional().describe('seulement celles que KataGo a déjà analysées'),
+          n: z.number().int().min(1).max(200).optional().describe('number of games (default 10)'),
+          analysed: z.boolean().optional().describe('only those KataGo has already analysed'),
         },
-        run: async ({ n, analysees }) => {
+        run: async ({ n, analysed }) => {
           const lib = this.library;
           if (!lib) {
             const games = await this.listGames(n ?? 10);
-            return games.map((g) => `${g.id} ${g.userColor === 'B' ? g.white : g.black} ${g.userColor ? colorName(g.userColor) : ''} ${g.userWon === null ? '' : g.userWon ? 'gagné' : 'perdu'} ${g.result} · ${g.ended.slice(0, 10)}`).join('\n') || 'aucune partie';
+            return games.map((g) => `${g.id} ${g.userColor === 'B' ? g.white : g.black} ${g.userColor ? colorName(g.userColor) : ''} ${g.userWon === null ? '' : g.userWon ? 'won' : 'lost'} ${g.result} · ${g.ended.slice(0, 10)}`).join('\n') || 'no games';
           }
-          const all = lib.list().filter((g) => !analysees || lib.isDone(g.id));
+          const all = lib.list().filter((g) => !analysed || lib.isDone(g.id));
           const st = lib.state();
-          const head = `${all.length} parties${analysees ? ' analysées' : ''} · analyse de fond ${st.done}/${st.total}${st.paused ? ' (en pause)' : ''}`;
+          const head = `${all.length} ${analysed ? 'analysed ' : ''}games · background analysis ${st.done}/${st.total}${st.paused ? ' (paused)' : ''}`;
           return [head, ...all.slice(0, n ?? 10).map((g) => lib.describe(g))].join('\n');
         },
       },
       {
-        name: 'ouvrir_partie',
-        description: 'Ouvre une partie OGS sur le goban de bhbh (son affichage change) et lance son analyse KataGo si elle n\'est pas faite. Pour seulement lire une autre partie, préférer le paramètre `partie` des outils de lecture.',
-        shape: { id: z.string().describe('id OGS ou étiquette de la partie') },
+        name: 'open_game',
+        description: `Opens an OGS game on ${user}'s board (what they see changes) and starts its KataGo analysis if needed. To only read another game, prefer the \`game\` parameter of the reading tools.`,
+        shape: { id: z.string().describe('OGS id or label of the game') },
         run: async ({ id }) => {
           const g = await this.openGame(this.library ? this.library.resolve(String(id)) : String(id));
-          return `ouverte · ${this.labelOf(g.id)} · ${g.black} (N) vs ${g.white} (B) · ${g.userColor ? `${this.cfg.ogsUser}=${colorName(g.userColor)}` : 'utilisateur absent'} · ${g.moves.length} coups · ${g.result} · komi ${g.komi} · analyse ${Math.round(this.s.analysisProgress * 100)}%`;
+          return `opened · ${this.labelOf(g.id)} · ${g.black} (B) vs ${g.white} (W) · ${g.userColor ? `${user}=${colorName(g.userColor)}` : 'the user is not playing'} · ${g.moves.length} moves · ${g.result} · komi ${g.komi} · analysis ${Math.round(this.s.analysisProgress * 100)}%`;
         },
       },
       {
-        name: 'moments_cles',
-        description: 'Moments clés de la partie ouverte pour l\'utilisateur : plus grosses pertes, points ignorés plusieurs tours de suite. Calculé sur l\'analyse de fond.',
+        name: 'key_moments',
+        description: "Key moments of the open game for the user: biggest losses, points ignored several turns in a row. Computed from the background analysis.",
         shape: {},
         run: async () => {
           const g = this.g(); const a = this.fullAnalysis();
-          if (!g.userColor) return 'l\'utilisateur ne joue pas dans cette partie';
-          if (!a) return 'analyse pas encore commencée';
+          if (!g.userColor) return 'the user is not playing in this game';
+          if (!a) return 'analysis not started yet';
           const prog = Math.round(this.s.analysisProgress * 100);
           const ms = keyMoments(g, a, g.userColor);
-          const head = prog < 100 ? `(analyse ${prog} %, résultats partiels)\n` : '';
-          return head + (ms.map(fmtMoment).join('\n') || 'aucune perte notable') + (ms.length ? '\n(un seul moment à la fois : affiche-le avec aller_au_coup, parle uniquement de lui, puis attends bhbh)' : '');
+          const head = prog < 100 ? `(analysis ${prog}%, partial results)\n` : '';
+          return head + (ms.map(fmtMoment).join('\n') || 'no notable loss') + (ms.length ? `\n(one moment at a time: show it with go_to_move, talk only about it, then wait for ${user})` : '');
         },
       },
       {
-        name: 'aller_au_coup',
-        description: 'Affiche la position de la partie après le coup n (quitte la variante affichée, qui reste dans l\'arbre). Dit quelles variantes partent de ce coup.',
+        name: 'go_to_move',
+        description: 'Shows the game position after move n (leaves the variation shown, which stays in the tree). Says which variations start from this move.',
         shape: { n: z.number().int().min(0) },
         run: async ({ n }) => {
           this.s.goTo(n);
           this.shown();
           const here = this.s.tree.ordered().filter((r) => !r.parent && r.n === this.s.n);
-          return this.describeCurrent() + (here.length ? `\nvariantes ici : ${here.map((r) => this.fmtRev(r)).join(' | ')}` : '');
+          return this.describeCurrent() + (here.length ? `\nvariations here: ${here.map((r) => this.fmtRev(r)).join(' | ')}` : '');
         },
       },
       {
-        name: 'position_texte',
-        description: 'Position affichée en texte (X=Noir, O=Blanc, .=vide) avec coordonnées. zone : tout, haut-gauche, haut-droite, bas-gauche, bas-droite, ou un point (fenêtre 9×9 centrée).',
-        shape: { zone: z.string().optional() },
-        run: async ({ zone }) => this.positionText(zone ?? 'tout'),
+        name: 'position_text',
+        description: 'Shown position as text (X=Black, O=White, .=empty) with coordinates. area: all, top-left, top-right, bottom-left, bottom-right, or a point (9×9 window around it).',
+        shape: { area: z.string().optional() },
+        run: async ({ area }) => this.positionText(area ?? 'all'),
       },
       {
-        name: 'marquer',
-        description: 'Pose des marques sur la position affichée et les enregistre avec elle (elles s\'ajoutent aux existantes ; chaque position a les siennes). Sur une position de partie, crée une position annotée avec son étiquette (V1…). type : lettre (avec texte), triangle, carré, croix, cercle, texte.',
+        name: 'mark',
+        description: 'Places marks on the shown position and saves them with it (added to the existing ones; each position has its own). On a game position, creates an annotated position with its label (V1…). type: letter (with text), triangle, square, cross, circle, text.',
         shape: {
-          marques: z.array(z.object({
+          marks: z.array(z.object({
             point: P,
-            type: z.enum(['lettre', 'texte', 'triangle', 'carré', 'croix', 'cercle']),
-            texte: z.string().max(3).optional(),
+            type: z.enum(['letter', 'text', 'triangle', 'square', 'cross', 'circle']),
+            text: z.string().max(3).optional(),
           })).min(1),
-          effacer_avant: z.boolean().optional().describe('remplace les marques déjà enregistrées sur cette position'),
-          titre: z.string().max(80).optional().describe('titre court de la position annotée'),
+          clear_first: z.boolean().optional().describe('replaces the marks already saved on this position'),
+          title: z.string().max(80).optional().describe('short title of the annotated position'),
         },
-        run: async ({ marques, effacer_avant, titre }) => {
-          const map: Record<string, MarkerType> = { lettre: 'label', texte: 'label', triangle: 'triangle', carré: 'square', croix: 'cross', cercle: 'circle' };
+        run: async ({ marks, clear_first, title }) => {
           const numbers = this.s.numbers();
           const refused: string[] = [];
           let letter = 0;
           const list = [];
-          for (const m of marques) {
-            const t = map[m.type];
-            const label = t === 'label' ? (m.texte ?? String.fromCharCode(65 + letter++)) : undefined;
+          for (const m of marks) {
+            const type: MarkerType = m.type === 'letter' || m.type === 'text' ? 'label' : m.type;
+            const label = type === 'label' ? (m.text ?? String.fromCharCode(65 + letter++)) : undefined;
             const v = this.pt(m.point);
             const k = numbers.get(v.join(','));
-            if (k) refused.push(`${m.point} porte déjà le numéro ${k}`);
-            else list.push({ v, type: t, label });
+            if (k) refused.push(`${m.point} already carries number ${k}`);
+            else list.push({ v, type, label });
           }
-          if (list.length || effacer_avant) this.s.mark(list, 'coach', effacer_avant);
-          if (titre && this.s.cur.rev) this.s.renameRev(this.s.cur.rev, titre, 'coach');
+          if (list.length || clear_first) this.s.mark(list, 'coach', clear_first);
+          if (title && this.s.cur.rev) this.s.renameRev(this.s.cur.rev, title, 'coach');
           this.shown();
-          return `marques posées sur ${this.s.ref}${refused.length ? ` · non posées : ${refused.join(', ')}` : ''}`;
+          return `marks placed on ${this.s.ref}${refused.length ? ` · not placed: ${refused.join(', ')}` : ''}`;
         },
       },
       {
-        name: 'effacer_marques',
-        description: 'Efface les marques de la position affichée.',
+        name: 'clear_marks',
+        description: 'Clears the marks of the shown position.',
         shape: {},
         run: async () => { this.s.clearMarks(); return 'ok'; },
       },
       {
-        name: 'jouer_variante',
-        description: 'Joue une suite de coups, couleurs alternées à partir du trait, pierres numérotées. La suite est enregistrée dans l\'arbre et reçoit une étiquette (V2, V2a…) ; une suite déjà jouée rouvre la sienne. Par défaut part de la position de partie ; prolonger=true continue la position affichée ; depuis="V2.1" part de ce pas. « pass » autorisé.',
+        name: 'play_variation',
+        description: 'Plays a sequence of moves, alternating colors from the player to move, with numbered stones. The sequence is saved in the tree and gets a label (V2, V2a…); a sequence already played reopens its own. By default starts from the game position; extend=true continues the shown position; from="V2.1" starts from that step. "pass" is allowed.',
         shape: {
-          coups: z.array(z.string()).min(1).describe('ex. ["K10","L11","pass"]'),
-          titre: z.string().max(80).optional().describe('titre court, ex. « Noir coupe en K5 »'),
-          prolonger: z.boolean().optional(),
-          depuis: z.string().optional().describe('référence de départ : « V2.1 » ou un numéro de coup'),
-          premiere_couleur: z.enum(['B', 'W']).optional().describe('forcer la couleur du premier coup (B=Noir, W=Blanc)'),
+          moves: z.array(z.string()).min(1).describe('e.g. ["K10","L11","pass"]'),
+          title: z.string().max(80).optional().describe('short title, e.g. "Black cuts at K5"'),
+          extend: z.boolean().optional(),
+          from: z.string().optional().describe('starting reference: "V2.1" or a move number'),
+          first_color: z.enum(['B', 'W']).optional().describe('force the color of the first move (B=Black, W=White)'),
         },
-        run: async ({ coups, titre, prolonger, depuis, premiere_couleur }) => {
+        run: async ({ moves, title, extend, from, first_color }) => {
           const g = this.g();
-          const pts = coups.map((c: string) => fromGtp(c, g.size));
-          const from = depuis ? this.s.tree.parse(depuis) : prolonger ? 'affiche' : 'partie';
-          if (typeof from === 'object' && from.n > this.s.total) throw new Error(`la partie s'arrête au coup ${this.s.total}`);
-          const { added, captured } = this.s.playVariation(pts, 'coach', { from, firstColor: premiere_couleur });
-          if (titre) this.s.renameRev(this.s.cur.rev!, titre, 'coach');
+          const pts = moves.map((c: string) => fromGtp(c, g.size));
+          const start = from ? this.s.tree.parse(from) : extend ? 'shown' : 'game';
+          if (typeof start === 'object' && start.n > this.s.total) throw new Error(`the game ends at move ${this.s.total}`);
+          const { added, captured } = this.s.playVariation(pts, 'coach', { from: start, firstColor: first_color });
+          if (title) this.s.renameRev(this.s.cur.rev!, title, 'coach');
           this.shown();
-          const cap = captured.length ? ` · capture ${captured.length} (${captured.slice(0, 6).map((v) => this.gtp(v)).join(' ')})` : '';
-          return `affiché ${this.s.ref} · ${this.s.fmtMoves(added)}${cap} · trait ${colorName(this.s.position().toPlay)}`;
+          const cap = captured.length ? ` · captures ${captured.length} (${captured.slice(0, 6).map((v) => this.gtp(v)).join(' ')})` : '';
+          return `shown ${this.s.ref} · ${this.s.fmtMoves(added)}${cap} · ${colorName(this.s.position().toPlay)} to play`;
         },
       },
       {
-        name: 'afficher',
-        description: 'Réaffiche une position de l\'arbre : « V2.3 » (3e pierre de V2), « V2 » (bout de V2) ou un numéro de coup de la partie.',
+        name: 'show',
+        description: 'Shows a position of the tree again: "V2.3" (3rd stone of V2), "V2" (end of V2) or a move number of the game.',
         shape: { ref: z.string() },
         run: async ({ ref }) => {
           this.s.show(ref);
           this.shown();
-          return `${this.s.describePosition()} · trait ${this.who(this.s.position().toPlay)}${this.s.marks.length ? ` · marques : ${this.s.marks.map((m) => `${this.gtp(m.v)} ${m.label ?? m.type}`).join(', ')}` : ''}`;
+          return `${this.s.describePosition()} · ${this.who(this.s.position().toPlay)} to play${this.s.marks.length ? ` · marks: ${this.s.marks.map((m) => `${this.gtp(m.v)} ${m.label ?? m.type}`).join(', ')}` : ''}`;
         },
       },
       {
-        name: 'liste_variantes',
-        description: 'Arbre des variantes enregistrées pour cette partie (les tiennes et les essais de l\'utilisateur), y compris celles de conversations passées.',
+        name: 'list_variations',
+        description: "Tree of the variations saved for this game (yours and the user's trials), including those of past conversations.",
         shape: {},
         run: async () => {
           this.g();
-          return this.s.tree.ordered().map((r) => `coup ${r.n} · ${this.fmtRev(r)}`).join('\n') || 'aucune variante';
+          return this.s.tree.ordered().map((r) => `move ${r.n} · ${this.fmtRev(r)}`).join('\n') || 'no variations';
         },
       },
       {
-        name: 'demontrer_statut',
-        description: 'Montre POURQUOI un groupe est mort (ou vivant) : calcule les tentatives sérieuses et la réfutation de chacune, et les ajoute à l\'arbre (V5a, V5b…). Part de la position affichée. Lent : 20 à 60 s. Les suites sont celles de KataGo : sérieuses, mais pas exhaustives.',
-        shape: { point: P, tentatives: z.number().int().min(1).max(6).optional().describe('nombre de tentatives (défaut 4)') },
-        run: async ({ point, tentatives }) => this.demonstrate(point, tentatives ?? 4),
+        name: 'demonstrate_status',
+        description: 'Shows WHY a group is dead (or alive): computes the serious attempts and the refutation of each one, and adds them to the tree (V5a, V5b…). Starts from the shown position. Slow: 20 to 60 s. The sequences are KataGo\'s: serious, but not exhaustive.',
+        shape: { point: P, attempts: z.number().int().min(1).max(6).optional().describe('number of attempts (default 4)') },
+        run: async ({ point, attempts }) => this.demonstrate(point, attempts ?? 4),
       },
       {
-        name: 'analyser',
-        description: 'Analyse KataGo de la position affichée (partie ou variante) : meilleur coup, alternatives avec leur écart en points, suite principale.',
-        shape: { visites: z.number().int().min(50).max(5000).optional() },
-        run: async ({ visites }) => {
-          const r = await this.analyze([], { visits: visites });
+        name: 'analyze',
+        description: 'KataGo analysis of the shown position (game or variation): best move, alternatives with their difference in points, main line.',
+        shape: { visits: z.number().int().min(50).max(5000).optional() },
+        run: async ({ visits }) => {
+          const r = await this.analyze([], { visits });
           const toPlay = this.s.position().toPlay;
           const s = signOf(toPlay);
           const c = r.moveInfos.sort((a, b) => a.order - b.order);
           const best = c[0];
           const alts = c.slice(1, 7).sort((a, b) => (b.scoreLead - a.scoreLead) * s).map((m) => `${m.move} ${fmtLead((m.scoreLead - best.scoreLead) * s)}`).join(' · ');
-          return `trait ${this.who(toPlay)} · avance ${this.refName()} ${fmtLead(this.leadRef(r.rootInfo.scoreLead))} (victoire ${Math.round((this.ref() === 'B' ? r.rootInfo.winrate : 1 - r.rootInfo.winrate) * 100)} %)\nmeilleur ${best.move} · ${alts}\nsuite ${best.pv.slice(0, 8).join(' ')}`;
+          return `${this.who(toPlay)} to play · lead of ${this.refName()} ${fmtLead(this.leadRef(r.rootInfo.scoreLead))} (win ${Math.round((this.ref() === 'B' ? r.rootInfo.winrate : 1 - r.rootInfo.winrate) * 100)}%)\nbest ${best.move} · ${alts}\nline ${best.pv.slice(0, 8).join(' ')}`;
         },
       },
       {
-        name: 'evaluer_coup',
-        description: 'Évalue un coup précis dans la position affichée pour le joueur au trait : perte en points par rapport au meilleur, réponse attendue.',
+        name: 'evaluate_move',
+        description: 'Evaluates one move in the shown position for the player to move: loss in points compared with the best move, expected answer.',
         shape: { point: P },
         run: async ({ point }) => {
           const v = this.pt(point);
           const pos = this.s.position();
           const toPlay = pos.toPlay;
           const ana = pos.board.analyzeMove(signOf(toPlay), v);
-          if (ana.overwrite) return `${point} : point occupé`;
-          if (ana.suicide) return `${point} : suicide, illégal`;
-          if (ana.ko) return `${point} : reprise de ko interdite maintenant`;
+          if (ana.overwrite) return `${point}: occupied`;
+          if (ana.suicide) return `${point}: suicide, illegal`;
+          if (ana.ko) return `${point}: retaking the ko is not allowed now`;
           const [r0, r1] = await Promise.all([this.analyze(), this.analyze([{ color: toPlay, v }])]);
           const s = signOf(toPlay);
           const best = r0.moveInfos.sort((a, b) => a.order - b.order)[0];
           const loss = (best.scoreLead - r1.rootInfo.scoreLead) * s;
           const reply = r1.moveInfos.sort((a, b) => a.order - b.order)[0];
-          const verdict = loss < 1 ? 'aussi bon que le meilleur' : loss < 3 ? 'correct' : loss < 8 ? 'faute' : 'grosse faute';
-          return `${point} (${colorName(toPlay)}) : ${fmtLead(-Math.max(0, loss))} vs ${best.move} · ${verdict} · réponse attendue ${reply?.move ?? '?'} · suite ${reply?.pv.slice(0, 6).join(' ') ?? ''}`;
+          const verdict = loss < 1 ? 'as good as the best' : loss < 3 ? 'fine' : loss < 8 ? 'mistake' : 'big mistake';
+          return `${point} (${colorName(toPlay)}): ${fmtLead(-Math.max(0, loss))} vs ${best.move} · ${verdict} · expected answer ${reply?.move ?? '?'} · line ${reply?.pv.slice(0, 6).join(' ') ?? ''}`;
         },
       },
       {
-        name: 'valeur_sente',
-        description: '« S\'il m\'ignore, je gagne combien ? » Le joueur au trait joue `point` ; compare l\'adversaire qui répond et l\'adversaire qui joue ailleurs (passe). Dit si le coup est vraiment sente.',
+        name: 'sente_value',
+        description: '"If they ignore me, how much do I gain?" The player to move plays `point`; compares the opponent answering and the opponent playing elsewhere (pass). Says whether the move is really sente.',
         shape: { point: P },
         run: async ({ point }) => {
           const v = this.pt(point);
@@ -345,19 +350,19 @@ export class Coach {
           const reply = rr.moveInfos.sort((a, b) => a.order - b.order)[0];
           const follow = rt.moveInfos.sort((a, b) => a.order - b.order)[0];
           const gain = tenuki - respond;
-          const verdict = gain >= 8 ? 'vrai sente : il doit répondre' : gain >= 3 ? 'sente léger : il peut parfois ignorer' : 'pas sente : il peut jouer ailleurs';
-          return `${point} (${colorName(X)}) · si ${colorName(Y)} répond (${reply?.move}) : ${colorName(X)} ${fmtLead(respond)} · s'il ignore, ${colorName(X)} poursuit en ${follow?.move} : ${fmtLead(tenuki)} · ignorer coûte ${Math.round(gain)} points → ${verdict}`;
+          const verdict = gain >= 8 ? 'real sente: it must be answered' : gain >= 3 ? 'light sente: it can sometimes be ignored' : 'not sente: the opponent can play elsewhere';
+          return `${point} (${colorName(X)}) · if ${colorName(Y)} answers (${reply?.move}): ${colorName(X)} ${fmtLead(respond)} · if ignored, ${colorName(X)} continues at ${follow?.move}: ${fmtLead(tenuki)} · ignoring costs ${Math.round(gain)} points → ${verdict}`;
         },
       },
       {
-        name: 'statut_groupe',
-        description: 'Statut du groupe qui contient `point` : vivant, mort, à régler (dépend de qui joue en premier) ou incertain, d\'après l\'ownership KataGo avec chaque camp au trait. Indique aussi les libertés et le coup clé.',
+        name: 'group_status',
+        description: 'Status of the group containing `point`: alive, dead, unsettled (depends on who plays first) or unclear, from the KataGo ownership with each side to move. Also gives the liberties and the key move.',
         shape: { point: P },
         run: async ({ point }) => {
           const v = this.pt(point);
           const { board } = this.s.position();
           const sign = board.get(v);
-          if (!sign) return `${point} : point vide`;
+          if (!sign) return `${point}: empty point`;
           const c: Color = sign === 1 ? 'B' : 'W';
           const chain = board.getChain(v);
           const libs = board.getLiberties(v);
@@ -366,104 +371,104 @@ export class Coach {
             this.analyze([], { ownership: true, toPlay: c }),
             this.analyze([], { ownership: true, toPlay: other(c) }),
           ]);
-          const avg = (r: KResponse) => chain.reduce((t, [x, y]) => t + r.ownership![y * g.size + x] * sign, 0) / chain.length;
+          const avg = (r: KResponse) => chain.reduce((sum, [x, y]) => sum + r.ownership![y * g.size + x] * sign, 0) / chain.length;
           const a = avg(own), b = avg(opp); // ≈ +1 : le groupe reste ; ≈ -1 : il est capturé
           let status: string;
-          if (a > 0.6 && b > 0.6) status = 'vivant';
-          else if (a < -0.6 && b < -0.6) status = 'mort';
-          else if (a > 0.3 && b < -0.3) status = `à régler : vit si ${colorName(c)} joue (${own.moveInfos.sort((x, y) => x.order - y.order)[0]?.move}), meurt si ${colorName(other(c))} joue (${opp.moveInfos.sort((x, y) => x.order - y.order)[0]?.move})`;
-          else status = 'incertain';
-          const stones = chain.length <= 4 ? chain.map((p) => this.gtp(p)).join('-') : `${chain.length} pierres`;
-          return `${stones} (${colorName(c)}) : ${status} · ownership ${a.toFixed(2)} si ${colorName(c)} joue, ${b.toFixed(2)} sinon · ${libs.length} libertés${libs.length <= 4 ? ' ' + libs.map((p) => this.gtp(p)).join(' ') : ''}`;
+          if (a > 0.6 && b > 0.6) status = 'alive';
+          else if (a < -0.6 && b < -0.6) status = 'dead';
+          else if (a > 0.3 && b < -0.3) status = `unsettled: lives if ${colorName(c)} plays (${own.moveInfos.sort((x, y) => x.order - y.order)[0]?.move}), dies if ${colorName(other(c))} plays (${opp.moveInfos.sort((x, y) => x.order - y.order)[0]?.move})`;
+          else status = 'unclear';
+          const stones = chain.length <= 4 ? chain.map((p) => this.gtp(p)).join('-') : `${chain.length} stones`;
+          return `${stones} (${colorName(c)}): ${status} · ownership ${a.toFixed(2)} if ${colorName(c)} plays, ${b.toFixed(2)} otherwise · ${liberties(libs.length)}${libs.length <= 4 ? ' ' + libs.map((p) => this.gtp(p)).join(' ') : ''}`;
         },
       },
       {
-        name: 'libertes',
-        description: 'Libertés de la chaîne qui contient `point` (calcul exact, sans IA).',
+        name: 'liberties',
+        description: 'Liberties of the chain containing `point` (exact, no AI).',
         shape: { point: P },
         run: async ({ point }) => {
           const v = this.pt(point);
           const { board } = this.s.position();
           const sign = board.get(v);
-          if (!sign) return `${point} : point vide`;
+          if (!sign) return `${point}: empty point`;
           const chain = board.getChain(v), libs = board.getLiberties(v);
-          const stones = chain.length <= 6 ? chain.map((p) => this.gtp(p)).join(' ') : `${chain.length} pierres`;
-          return `${point} (${sign === 1 ? 'Noir' : 'Blanc'}, ${stones}) : ${libs.length} liberté${libs.length > 1 ? 's' : ''}${libs.length <= 8 ? ' (' + libs.map((p) => this.gtp(p)).join(', ') + ')' : ''}${libs.length === 1 ? ' · en atari' : ''}`;
+          const stones = chain.length <= 6 ? chain.map((p) => this.gtp(p)).join(' ') : `${chain.length} stones`;
+          return `${point} (${sign === 1 ? 'Black' : 'White'}, ${stones}): ${liberties(libs.length)}${libs.length <= 8 ? ' (' + libs.map((p) => this.gtp(p)).join(', ') + ')' : ''}${libs.length === 1 ? ' · in atari' : ''}`;
         },
       },
       {
         name: 'joseki',
-        description: 'Compare les coups joués dans un coin (jusqu\'à la position affichée, tenuki compris) à la base de joseki d\'OGS : coups reconnus et leur catégorie (idéal, bon, erreur, piège), premier coup hors base, suites que la base propose, commentaire. Sans `coin` : un résumé des quatre coins. La base dit ce qui est standard ; KataGo reste juge de la position entière (pierres des autres coins, échelles).',
-        shape: { coin: z.enum(['haut-gauche', 'haut-droit', 'bas-gauche', 'bas-droit']).optional() },
-        run: async ({ coin }) => this.joseki(coin),
+        description: 'Compares the moves played in a corner (up to the shown position, tenuki included) with the OGS joseki database: recognised moves and their category (ideal, good, mistake, trick), first move outside the database, continuations it suggests, comment. Without `corner`: a summary of the four corners. The database says what is standard; KataGo judges the whole position (other corners, ladders).',
+        shape: { corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']).optional() },
+        run: async ({ corner }) => this.joseki(corner),
       },
       {
-        name: 'echelle',
-        description: 'Lit l\'échelle (shicho) sur la chaîne qui contient `point` : l\'attaquant ne joue que des ataris, le défenseur fuit ou capture. Chaîne à 2 libertés : l\'adversaire attaque (`premier_atari` impose son premier coup) ; à 1 liberté : elle fuit. Dit si l\'échelle marche, la suite, et ce qui la casse (pierre amie rejointe, capture). Lecture exacte, sans IA ; ne lit pas les filets (geta).',
-        shape: { point: P, premier_atari: P.optional() },
-        run: async ({ point, premier_atari }) => this.ladder(point, premier_atari),
+        name: 'ladder',
+        description: 'Reads the ladder (shicho) on the chain containing `point`: the attacker only plays atari, the defender runs or captures. Chain with 2 liberties: the opponent attacks (`first_atari` sets their first move); with 1 liberty: it runs. Says whether the ladder works, the sequence, and what breaks it (friendly stone reached, capture). Exact reading, no AI; does not read nets (geta).',
+        shape: { point: P, first_atari: P.optional() },
+        run: async ({ point, first_atari }) => this.ladder(point, first_atari),
       },
       {
-        name: 'forme',
-        description: 'Forme du groupe qui contient `point`, calcul exact sans IA : espaces d\'œil nommés (trois en ligne, carré de quatre, cinq massif, six du lapin…) avec leur point vital, vrais et faux yeux, points de coupe, triangles vides. Le statut réel se vérifie avec statut_groupe.',
+        name: 'shape',
+        description: 'Shape of the group containing `point`, exact, no AI: named eye spaces (straight three, square four, bulky five, rabbity six…) with their vital point, real and false eyes, cutting points, empty triangles. Check the real status with group_status.',
         shape: { point: P },
         run: async ({ point }) => this.shape(point),
       },
       {
-        name: 'stats_joueur',
-        description: 'Bilan de l\'utilisateur sur ses n dernières parties analysées (perte moyenne par phase, suivis, punitions ratées, points ignorés). Toutes les parties 19×19 sont analysées en fond, des plus récentes aux plus anciennes.',
-        shape: { n: z.number().int().min(1).max(600).optional().describe('nombre de parties analysées (défaut 10)') },
+        name: 'player_stats',
+        description: "Summary of the user's last n analysed games (average loss per phase, followed moves, missed punishments, ignored points). All 19×19 games are analysed in the background, most recent first.",
+        shape: { n: z.number().int().min(1).max(600).optional().describe('number of analysed games (default 10)') },
         run: async ({ n }) => this.playerStats(n ?? 10),
       },
       {
-        name: 'moments_parties',
-        description: 'Plus grosses pertes de l\'utilisateur sur ses n dernières parties analysées, partie par partie (étiquette, coup, perte, meilleur coup), sans rien afficher. Pour repérer un motif qui revient d\'une partie à l\'autre ; vérifier ensuite chaque cas avec les outils de lecture et leur paramètre `partie`.',
+        name: 'moments_across_games',
+        description: "Biggest losses of the user in their last n analysed games, game by game (label, move, loss, best move), without showing anything. To find a pattern that comes back from one game to the next; then check each case with the reading tools and their `game` parameter.",
         shape: {
-          n: z.number().int().min(1).max(100).optional().describe('nombre de parties (défaut 10)'),
-          par_partie: z.number().int().min(1).max(8).optional().describe('moments par partie (défaut 3)'),
-          perte_min: z.number().min(0).optional().describe('perte minimale en points (défaut 3)'),
-          coups: z.string().optional().describe('plage de coups, ex. « 30-60 » (défaut : toute la partie)'),
+          n: z.number().int().min(1).max(100).optional().describe('number of games (default 10)'),
+          per_game: z.number().int().min(1).max(8).optional().describe('moments per game (default 3)'),
+          min_loss: z.number().min(0).optional().describe('minimum loss in points (default 3)'),
+          moves: z.string().optional().describe('move range, e.g. "30-60" (default: whole game)'),
         },
-        run: async ({ n, par_partie, perte_min, coups }) => this.momentsAcross(n ?? 10, par_partie ?? 3, perte_min ?? 3, coups),
+        run: async ({ n, per_game, min_loss, moves }) => this.momentsAcross(n ?? 10, per_game ?? 3, min_loss ?? 3, moves),
       },
       {
-        name: 'memoire_joueur',
-        description: 'Relit la mémoire du joueur : ce que les coaches ont noté sur son jeu dans toutes les conversations (faiblesses, progrès, travail fait). Elle est déjà jointe à tes consignes en début de conversation ; à relire après l\'avoir modifiée.',
+        name: 'player_memory',
+        description: 'Reads the player memory again: what the coaches noted about their play in all conversations (weaknesses, progress, work done). It is already attached to your instructions at the start of a conversation; read it again after changing it.',
         shape: {},
-        run: async () => this.memory?.read().trim() || 'mémoire vide',
+        run: async () => this.memory?.read().trim() || 'empty memory',
       },
       {
-        name: 'noter',
-        description: 'Ajoute une ligne à la mémoire du joueur, partagée par toutes les conversations. Seulement un constat établi (vérifié sur plusieurs parties ou confirmé par bhbh), avec ses exemples en références complètes (« CoenLoss coup 37 »). Une ligne courte par constat.',
+        name: 'remember',
+        description: `Adds a line to the player memory, shared by all conversations. Only an established finding (checked over several games or confirmed by ${user}), with its examples as full references ("CoenLoss ${t('ref.move')} 37"). One short line per finding.`,
         shape: {
-          section: z.enum(Object.keys(SECTIONS) as [Section, ...Section[]]).describe('faiblesse, progres, travail (ce qu\'on a travaillé ensemble) ou autre'),
-          texte: z.string().min(5).max(400),
+          section: z.enum(Object.keys(SECTIONS) as [Section, ...Section[]]).describe('weakness, progress, work (what was worked on together) or other'),
+          text: z.string().min(5).max(400),
         },
-        run: async ({ section, texte }) => {
-          if (!this.memory) return 'mémoire indisponible';
-          return `noté dans « ${SECTIONS[section as Section]} » : ${this.memory.note(section, texte)}`;
+        run: async ({ section, text }) => {
+          if (!this.memory) return 'memory not available';
+          return `noted in "${SECTIONS[section as Section]}": ${this.memory.note(section, text)}`;
         },
       },
       {
-        name: 'oublier',
-        description: 'Retire de la mémoire du joueur les lignes qui contiennent un fragment de texte (constat dépassé ou faux, sur demande de bhbh ou après vérification).',
+        name: 'forget',
+        description: `Removes from the player memory the lines containing a piece of text (outdated or wrong finding, at ${user}'s request or after checking).`,
         shape: { fragment: z.string().min(4) },
         run: async ({ fragment }) => {
-          if (!this.memory) return 'mémoire indisponible';
+          if (!this.memory) return 'memory not available';
           const gone = this.memory.forget(fragment);
-          return gone.length ? `retiré :\n${gone.join('\n')}` : 'aucune ligne ne contient ce fragment';
+          return gone.length ? `removed:\n${gone.join('\n')}` : 'no line contains this text';
         },
       },
       {
-        name: 'etat_utilisateur',
-        description: 'Ce que l\'utilisateur a fait sur le goban : position affichée (étiquette et coups de la variante), point sélectionné.',
+        name: 'user_state',
+        description: 'What the user did on the board: position shown (label and moves of the variation), selected point.',
         shape: {},
         run: async () => {
           const s = this.s;
-          if (!s.game) return 'aucune partie ouverte';
-          const parts = [s.describePosition(), `partie de ${s.total} coups`];
-          if (s.selected) parts.push(`point sélectionné ${this.gtp(s.selected)}`);
-          parts.push(`mode essai ${s.essai ? 'actif' : 'inactif'}`);
+          if (!s.game) return 'no game open';
+          const parts = [s.describePosition(), `game of ${s.total} moves`];
+          if (s.selected) parts.push(`selected point ${this.gtp(s.selected)}`);
+          parts.push(`trial mode ${s.essai ? 'on' : 'off'}`);
           return parts.join(' · ');
         },
       },
@@ -473,38 +478,38 @@ export class Coach {
 
   // ---------- joseki, échelle, forme ----------
 
-  private async joseki(coin?: Corner): Promise<string> {
+  private async joseki(corner?: Corner): Promise<string> {
     const g = this.g();
-    if (g.size !== 19) return 'la base de joseki ne couvre que le 19×19';
+    if (g.size !== 19) return 'the joseki database only covers 19×19';
     const { moves } = this.s.position();
-    const fmt = (m: { color: Color; v: Vertex | null }) => `${m.color === 'B' ? 'N' : 'B'} ${m.v ? this.gtp(m.v) : 'tenuki'}`;
-    const corners = coin ? [coin] : CORNERS;
+    const fmt = (m: { color: Color; v: Vertex | null }) => `${m.color} ${m.v ? this.gtp(m.v) : 'tenuki'}`;
+    const corners = corner ? [corner] : CORNERS;
     const out: string[] = [];
     for (const c of corners) {
-      const hcap = g.handicap.some((v) => inCorner(v, c)) ? ' · pierre de handicap dans ce coin : la base suppose un coin vide' : '';
+      const hcap = g.handicap.some((v) => inCorner(v, c)) ? ' · handicap stone in this corner: the database assumes an empty corner' : '';
       const m = await this.josekiDb.match(moves, c);
-      if (!m) { out.push(`${c} : aucun coup`); continue; }
+      if (!m) { out.push(`${c}: no moves`); continue; }
       const seq = m.sequence;
       const odd = m.known.map((k, i) => ({ k, i })).filter(({ k }) => k.category !== 'IDEAL' && k.category !== 'GOOD')
         .map(({ k, i }) => `${i + 1}. ${fmt(seq[i])} (${categoryName(k.category)})`);
       const where = m.leftAt === null
-        ? `toute la séquence est dans la base (${seq.length} coups)`
-        : m.leftAt === 0 ? `premier coup ${fmt(seq[0])} absent de la base`
-        : `${m.leftAt} coup${m.leftAt > 1 ? 's' : ''} dans la base, sort au ${m.leftAt + 1}e : ${fmt(seq[m.leftAt])}`;
-      if (!coin) {
-        out.push(`${c} : ${seq.length} coups · ${where}${odd.length ? ' · ' + odd.join(', ') : ''}${hcap}`);
+        ? `the whole sequence is in the database (${count(seq.length, 'move')})`
+        : m.leftAt === 0 ? `first move ${fmt(seq[0])} is not in the database`
+        : `${count(m.leftAt, 'move')} in the database, leaves it at number ${m.leftAt + 1}: ${fmt(seq[m.leftAt])}`;
+      if (!corner) {
+        out.push(`${c}: ${count(seq.length, 'move')} · ${where}${odd.length ? ' · ' + odd.join(', ') : ''}${hcap}`);
         continue;
       }
       const conts = this.josekiDb.continuations(m).slice(0, 8).map((x) => `${x.p} (${categoryName(x.category)})`);
-      const tags = (m.node.tags ?? []).map((t) => t.description).filter(Boolean);
+      const tags = (m.node.tags ?? []).map((x) => x.description).filter(Boolean);
       const desc = m.known.length ? this.josekiDb.describe(m) : '';
       out.push([
-        `${c} : ${seq.map(fmt).join(', ')}${hcap}`,
+        `${c}: ${seq.map(fmt).join(', ')}${hcap}`,
         where,
-        odd.length ? `coups signalés par la base : ${odd.join(', ')}` : m.known.length ? 'tous les coups reconnus sont classés idéal ou bon' : '',
-        conts.length ? `suites de la base ${m.leftAt === null ? 'après le dernier coup' : `au lieu de ${fmt(seq[m.leftAt])}`} (${colorName(m.leftAt === null ? other(seq.at(-1)!.color) : seq[m.leftAt].color)} joue) : ${conts.join(', ')}` : 'fin de la séquence dans la base : joseki terminé',
-        tags.length ? `étiquettes : ${tags.join(', ')}` : '',
-        desc ? `commentaire de la base (anglais) : ${desc}` : '',
+        odd.length ? `moves flagged by the database: ${odd.join(', ')}` : m.known.length ? 'all recognised moves are rated ideal or good' : '',
+        conts.length ? `database continuations ${m.leftAt === null ? 'after the last move' : `instead of ${fmt(seq[m.leftAt])}`} (${colorName(m.leftAt === null ? other(seq.at(-1)!.color) : seq[m.leftAt].color)} to play): ${conts.join(', ')}` : 'end of the sequence in the database: joseki finished',
+        tags.length ? `tags: ${tags.join(', ')}` : '',
+        desc ? `database comment: ${desc}` : '',
       ].filter(Boolean).join('\n'));
     }
     return out.join('\n');
@@ -514,50 +519,50 @@ export class Coach {
     const v = this.pt(point);
     const { board } = this.s.position();
     const sign = board.get(v);
-    if (!sign) return `${point} : point vide`;
+    if (!sign) return `${point}: empty point`;
     const def: Color = sign === 1 ? 'B' : 'W', att = other(def);
     const libs = board.getLiberties(v);
     const chain = board.getChain(v);
-    const name = `${chain.length <= 4 ? chain.map((p) => this.gtp(p)).join('-') : `${chain.length} pierres`} (${colorName(def)}, ${libs.length} liberté${libs.length > 1 ? 's' : ''})`;
-    if (libs.length >= 3) return `${name} : trop de libertés pour une échelle`;
+    const name = `${chain.length <= 4 ? chain.map((p) => this.gtp(p)).join('-') : `${chain.length} stones`} (${colorName(def)}, ${liberties(libs.length)})`;
+    if (libs.length >= 3) return `${name}: too many liberties for a ladder`;
     let f: Vertex | undefined;
     if (first) {
       f = this.pt(first);
-      if (!libs.some((l) => sameV(l, f!))) return `${first} n'est pas une liberté de ${name}`;
-      if (libs.length !== 2) return `${name} : déjà en atari, c'est à lui de fuir (sans premier_atari)`;
+      if (!libs.some((l) => sameV(l, f!))) return `${first} is not a liberty of ${name}`;
+      if (libs.length !== 2) return `${name}: already in atari, it is its turn to run (without first_atari)`;
     }
     const r = readLadder(board, v, f);
-    const seq = r.moves.map((m) => `${m.color === 'B' ? 'N' : 'B'} ${this.gtp(m.v)}`);
+    const seq = r.moves.map((m) => `${m.color} ${this.gtp(m.v)}`);
     const shown = seq.length > 16 ? [...seq.slice(0, 14), '…', ...seq.slice(-2)] : seq;
-    const who = libs.length === 1 && !f ? `${colorName(def)} fuit` : `${colorName(att)} attaque`;
-    if (r.outcome === 'unknown') return `${name} · ${who} : lecture trop longue, pas de conclusion · début ${shown.join(', ')}`;
+    const who = libs.length === 1 && !f ? `${colorName(def)} runs` : `${colorName(att)} attacks`;
+    if (r.outcome === 'unknown') return `${name} · ${who}: reading too long, no conclusion · starts ${shown.join(', ')}`;
     if (r.outcome === 'captured') {
-      if (r.moves.length === 1 && libs.length === 1 && !f) return `${name} : aucune fuite possible, ${colorName(att)} capture en ${this.gtp(r.moves[0].v)}`;
-      return `${name} · ${who} : l'échelle MARCHE, ${colorName(def)} est capturé après ${r.moves.length} coups (dernier ${seq.at(-1)})\nsuite : ${shown.join(', ')}`;
+      if (r.moves.length === 1 && libs.length === 1 && !f) return `${name}: no escape, ${colorName(att)} captures at ${this.gtp(r.moves[0].v)}`;
+      return `${name} · ${who}: the ladder WORKS, ${colorName(def)} is captured after ${count(r.moves.length, 'move')} (last ${seq.at(-1)})\nsequence: ${shown.join(', ')}`;
     }
-    const why = r.reason?.kind === 'capture' ? `${colorName(def)} capture ${this.gtp(r.reason.stone!)} en ${this.gtp(r.reason.at)}`
-      : r.reason?.kind === 'jonction' ? `${colorName(def)} rejoint sa pierre ${this.gtp(r.reason.stone!)} en ${this.gtp(r.reason.at)} (casse-échelle)`
-      : `${colorName(def)} sort avec 3 libertés${r.moves.length ? ` en ${this.gtp(r.reason!.at)}` : ''}`;
-    return `${name} · ${who} : l'échelle NE MARCHE PAS, ${why}\nsuite : ${shown.join(', ') || '(aucun atari possible)'}`;
+    const why = r.reason?.kind === 'capture' ? `${colorName(def)} captures ${this.gtp(r.reason.stone!)} at ${this.gtp(r.reason.at)}`
+      : r.reason?.kind === 'connection' ? `${colorName(def)} connects to its stone ${this.gtp(r.reason.stone!)} at ${this.gtp(r.reason.at)} (ladder breaker)`
+      : `${colorName(def)} gets out with 3 liberties${r.moves.length ? ` at ${this.gtp(r.reason!.at)}` : ''}`;
+    return `${name} · ${who}: the ladder DOES NOT WORK, ${why}\nsequence: ${shown.join(', ') || '(no atari possible)'}`;
   }
 
   private shape(point: string): string {
     const v = this.pt(point);
     const { board } = this.s.position();
-    if (!board.get(v)) return `${point} : point vide`;
+    if (!board.get(v)) return `${point}: empty point`;
     const r = analyzeShape(board, v);
     const pts = (vs: Vertex[]) => vs.map((p) => this.gtp(p)).join(' ');
-    const lines = [`groupe de ${point} (${colorName(r.color)}) : ${r.stones} pierres en ${r.chains} chaîne${r.chains > 1 ? 's' : ''}`];
-    if (!r.eyes.length) lines.push('aucun espace d\'œil enfermé (7 points au plus)');
+    const lines = [`group of ${point} (${colorName(r.color)}): ${count(r.stones, 'stone')} in ${count(r.chains, 'chain')}`];
+    if (!r.eyes.length) lines.push('no enclosed eye space (up to 7 points)');
     for (const e of r.eyes) {
-      let t = `espace d'œil ${pts(e.points)} : ${e.name}, ${e.verdict}`;
-      if (e.vital.length) t += ` · point vital ${pts(e.vital)}`;
-      if (e.falseEye?.diagonals.length) t += ` · diagonales adverses ${pts(e.falseEye.diagonals)}`;
-      if (e.falseEye?.threatened.length) t += ` · diagonales libres ${pts(e.falseEye.threatened)}`;
-      lines.push(t);
+      let line = `eye space ${pts(e.points)}: ${e.name}, ${e.verdict}`;
+      if (e.vital.length) line += ` · vital point ${pts(e.vital)}`;
+      if (e.falseEye?.diagonals.length) line += ` · diagonals held by the opponent ${pts(e.falseEye.diagonals)}`;
+      if (e.falseEye?.threatened.length) line += ` · free diagonals ${pts(e.falseEye.threatened)}`;
+      lines.push(line);
     }
-    if (r.cuts.length) lines.push(`points de coupe : ${r.cuts.map((c) => `${this.gtp(c.at)} (sépare ${this.gtp(c.between[0])} et ${this.gtp(c.between[1])})`).join(', ')}`);
-    if (r.emptyTriangles.length) lines.push(`triangles vides (mauvaise forme) : ${r.emptyTriangles.map(pts).map((s) => s.replace(/ /g, '-')).join(', ')}`);
+    if (r.cuts.length) lines.push(`cutting points: ${r.cuts.map((c) => `${this.gtp(c.at)} (separates ${this.gtp(c.between[0])} and ${this.gtp(c.between[1])})`).join(', ')}`);
+    if (r.emptyTriangles.length) lines.push(`empty triangles (bad shape): ${r.emptyTriangles.map(pts).map((s) => s.replace(/ /g, '-')).join(', ')}`);
     return lines.join('\n');
   }
 
@@ -566,8 +571,8 @@ export class Coach {
 
   private fmtRev(r: Rev): string {
     const s = this.s;
-    const moves = r.moves.length ? `${r.at ? `après ${r.parent}.${r.at} ` : ''}${s.fmtMoves(r.moves)}` : 'position annotée';
-    return `${r.id}${r.title ? ` « ${r.title} »` : ''} (${r.owner === 'user' ? this.cfg.ogsUser : 'coach'}) ${moves}`;
+    const moves = r.moves.length ? `${r.at ? `after ${r.parent}.${r.at} ` : ''}${s.fmtMoves(r.moves)}` : 'annotated position';
+    return `${r.id}${r.title ? ` "${r.title}"` : ''} (${r.owner === 'user' ? userName(this.cfg) : 'coach'}) ${moves}`;
   }
 
   private async demonstrate(point: string, max: number): Promise<string> {
@@ -575,12 +580,12 @@ export class Coach {
     const v = this.pt(point);
     const base = s.position();
     const sign = base.board.get(v);
-    if (!sign) return `${point} : point vide`;
+    if (!sign) return `${point}: empty point`;
     const stones = base.board.getChain(v) as Vertex[];
     let root = s.cur;
     let info: Demo | undefined;
     const out: { id: string; line: Line }[] = [];
-    const alive = () => { if (s.game !== g || s.tree !== tree) throw new Error('partie changée pendant le calcul'); };
+    const alive = () => { if (s.game !== g || s.tree !== tree) throw new Error('the game changed during the computation'); };
     const demo = new GroupDemo(this.kata, g, base, stones, { visits: this.cfg.katago.demoVisits, seconds: this.cfg.katago.demoSeconds });
     await demo.run(max, (d) => {
       alive();
@@ -592,11 +597,11 @@ export class Coach {
           ?? tree.createTop(root.n, 'coach');
         root = { n: root.n, rev: top.id, step: 0 };
         tree.setMarks(root, marks);
-        if (top.titleBy !== 'user') { top.title = `${point} : ${d.status}`; top.titleBy = 'coach'; }
+        if (top.titleBy !== 'user') { top.title = `${point}: ${t(`status.${d.status}`)}`; top.titleBy = 'coach'; }
       }
       if (d.saving) {
         const p = tree.add(root, [d.saving], 'coach', { child: true });
-        out.push({ id: p.rev!, line: { moves: [d.saving], outcome: 'vivant' } });
+        out.push({ id: p.rev!, line: { moves: [d.saving], outcome: 'alive' } });
       }
       if (d.key) root = tree.add(root, [d.key], 'coach', { child: true });
       tree.save();
@@ -611,21 +616,21 @@ export class Coach {
     const d = info!;
     const tries = out.filter((o) => o.line.moves[0] !== d.saving);
     // une branche conclue à l'inverse de l'estimation la met en doute : le verdict le dit, le titre aussi
-    const against = d.status === 'incertain' ? [] : tries.filter(({ line: { outcome: o } }) =>
-      o !== 'non conclu' && (o === 'vivant') !== (d.status === 'vivant'));
-    const verdict = against.length ? `douteux (estimation : ${d.status}, mais ${against.map((o) => o.id).join(', ')} montre le contraire)` : d.status;
+    const against = d.status === 'unclear' ? [] : tries.filter(({ line: { outcome: o } }) =>
+      o !== 'inconclusive' && (o === 'alive') !== (d.status === 'alive'));
+    const verdict = against.length ? `doubtful (estimate: ${d.status}, but ${against.map((o) => o.id).join(', ')} shows the opposite)` : d.status;
     const top = tree.get(root.rev!);
-    if (against.length && top && !top.moves.length && top.titleBy === 'coach') { top.title = `${point} : statut douteux`; tree.save(); }
+    if (against.length && top && !top.moves.length && top.titleBy === 'coach') { top.title = `${point}: ${t('status.doubtful')}`; tree.save(); }
     s.show(root.rev ? `${root.rev}.${root.step}` : String(root.n));
     this.shown();
-    const head = `${stones.length <= 4 ? stones.map((p) => this.gtp(p)).join('-') : `${stones.length} pierres`} (${colorName(d.color)}) : ${verdict}`;
+    const head = `${stones.length <= 4 ? stones.map((p) => this.gtp(p)).join('-') : `${stones.length} stones`} (${colorName(d.color)}): ${verdict}`;
     return [
-      `${head} · affiché ${s.ref}`,
-      ...(d.key ? [`${colorName(d.key.color)} tue en ${this.gtp(d.key.v)} (${root.rev}) ; ensuite, tentatives de ${colorName(d.trying)} :`] : [`tentatives de ${colorName(d.trying)} :`]),
+      `${head} · shown ${s.ref}`,
+      ...(d.key ? [`${colorName(d.key.color)} kills at ${this.gtp(d.key.v)} (${root.rev}); then, attempts by ${colorName(d.trying)}:`] : [`attempts by ${colorName(d.trying)}:`]),
       ...out.sort((x, y) => x.id.localeCompare(y.id)).map(({ id, line }) =>
-        `${id} : ${s.fmtMoves(line.moves)} → ${line.moves[0] === d.saving ? 'fait vivre' : line.outcome}`),
-      ...(tries.length ? [] : ['aucun coup possible près du groupe']),
-      '(montre une seule branche à la fois avec afficher ; tentatives sérieuses selon KataGo, pas toutes)',
+        `${id}: ${s.fmtMoves(line.moves)} → ${line.moves[0] === d.saving ? 'makes it live' : line.outcome}`),
+      ...(tries.length ? [] : ['no possible move near the group']),
+      '(show one branch at a time with show; serious attempts according to KataGo, not all of them)',
     ].join('\n');
   }
 
@@ -633,35 +638,35 @@ export class Coach {
     const g = this.g();
     const n = this.s.n;
     const pos = this.s.position();
-    const parts = [`coup ${n}/${g.moves.length}`, `trait ${this.who(pos.toPlay)}`];
+    const parts = [`move ${n}/${g.moves.length}`, `${this.who(pos.toPlay)} to play`];
     if (n > 0) {
       const m = g.moves[n - 1];
-      parts.push(`dernier ${this.gtp(m.v)} (${colorName(m.color)})`);
+      parts.push(`last ${this.gtp(m.v)} (${colorName(m.color)})`);
     }
     const a = this.fullAnalysis();
-    const t = a?.turns[n];
-    if (t) parts.push(`avance ${this.refName()} ${fmtLead(this.leadRef(t.lead))}`);
+    const turn = a?.turns[n];
+    if (turn) parts.push(`lead of ${this.refName()} ${fmtLead(this.leadRef(turn.lead))}`);
     if (a && n > 0) {
       const st = moveStats({ ...g, moves: g.moves.slice(0, n) }, a).at(-1);
-      if (st && st.n === n) parts.push(`ce coup ${fmtLead(-st.loss)}${st.loss >= 1 ? `, mieux ${st.best}` : ''}`);
+      if (st && st.n === n) parts.push(`this move ${fmtLead(-st.loss)}${st.loss >= 1 ? `, better ${st.best}` : ''}`);
     }
-    if (n < g.moves.length && t?.cands[0]) parts.push(`meilleur ici ${t.cands[0].move}, joué ${this.gtp(g.moves[n].v)}`);
+    if (n < g.moves.length && turn?.cands[0]) parts.push(`best here ${turn.cands[0].move}, played ${this.gtp(g.moves[n].v)}`);
     return parts.join(' · ');
   }
 
-  positionText(zone: string): string {
+  positionText(area: string): string {
     const g = this.g();
     const { board, last, toPlay } = this.s.position();
     const N = g.size;
     let x0 = 0, x1 = N - 1, y0 = 0, y1 = N - 1;
-    const z = zone.toLowerCase().trim();
+    const z = area.toLowerCase().trim();
     const half = Math.floor(N / 2);
-    if (z === 'haut-gauche') { x1 = half; y1 = half; }
-    else if (z === 'haut-droite') { x0 = half; y1 = half; }
-    else if (z === 'bas-gauche') { x1 = half; y0 = half; }
-    else if (z === 'bas-droite') { x0 = half; y0 = half; }
-    else if (z !== 'tout' && z !== '') {
-      const c = this.pt(zone);
+    if (z === 'top-left') { x1 = half; y1 = half; }
+    else if (z === 'top-right') { x0 = half; y1 = half; }
+    else if (z === 'bottom-left') { x1 = half; y0 = half; }
+    else if (z === 'bottom-right') { x0 = half; y0 = half; }
+    else if (z !== 'all' && z !== '') {
+      const c = this.pt(area);
       x0 = Math.max(0, c[0] - 4); x1 = Math.min(N - 1, c[0] + 4);
       y0 = Math.max(0, c[1] - 4); y1 = Math.min(N - 1, c[1] + 4);
     }
@@ -675,30 +680,30 @@ export class Coach {
       rows.push(`${num}  ${row.trimEnd()}  ${num}`);
     }
     rows.push(head);
-    rows.push(`X=Noir O=Blanc · trait ${colorName(toPlay)}${last ? ` · dernier ${this.gtp(last.v)}` : ''} · prisonniers N ${board.getCaptures(1)} B ${board.getCaptures(-1)}`);
+    rows.push(`X=Black O=White · ${colorName(toPlay)} to play${last ? ` · last ${this.gtp(last.v)}` : ''} · prisoners B ${board.getCaptures(1)} W ${board.getCaptures(-1)}`);
     return rows.join('\n');
   }
 
-  /** Outils de lecture utilisables sur une autre partie sans toucher au goban de bhbh (paramètres partie, coup). */
-  private static OFFSCREEN = new Set(['moments_cles', 'position_texte', 'analyser', 'evaluer_coup', 'valeur_sente', 'statut_groupe', 'libertes', 'joseki', 'echelle', 'forme']);
+  /** Outils de lecture utilisables sur une autre partie sans toucher au goban de l'utilisateur (paramètres game, at_move). */
+  private static OFFSCREEN = new Set(['key_moments', 'position_text', 'analyze', 'evaluate_move', 'sente_value', 'group_status', 'liberties', 'joseki', 'ladder', 'shape']);
 
   private withOffscreen(list: ToolDef[]): ToolDef[] {
-    return list.map((t) => {
-      if (!Coach.OFFSCREEN.has(t.name)) return t;
-      const positional = t.name !== 'moments_cles';
+    return list.map((tool) => {
+      if (!Coach.OFFSCREEN.has(tool.name)) return tool;
+      const positional = tool.name !== 'key_moments';
       return {
-        ...t,
-        description: t.description + ` Avec \`partie\` (étiquette ou id)${positional ? ' et `coup`' : ''} : lit cette partie${positional ? ' après ce coup' : ''} sans changer le goban de bhbh.`,
+        ...tool,
+        description: tool.description + ` With \`game\` (label or id)${positional ? ' and `at_move`' : ''}: reads that game${positional ? ' after that move' : ''} without changing the user's board.`,
         shape: {
-          ...t.shape,
-          partie: z.string().optional().describe('étiquette ou id d\'une partie à lire sans l\'afficher'),
-          ...(positional ? { coup: z.number().int().min(0).optional().describe('avec partie : position après ce coup (défaut : fin de partie)') } : {}),
+          ...tool.shape,
+          game: z.string().optional().describe('label or id of a game to read without showing it'),
+          ...(positional ? { at_move: z.number().int().min(0).optional().describe('with game: position after this move (default: end of the game)') } : {}),
         },
-        run: async ({ partie, coup, ...args }: any) => {
-          if (!partie) return t.run(args);
-          const c = await this.offscreen(String(partie), positional ? coup : undefined);
-          const res = await c.tools().find((x) => x.name === t.name)!.run(args);
-          return `[${this.labelOf(c.g().id)}${positional ? ` coup ${c.s.n}` : ''}, non affiché] ${res}`;
+        run: async ({ game, at_move, ...args }: any) => {
+          if (!game) return tool.run(args);
+          const c = await this.offscreen(String(game), positional ? at_move : undefined);
+          const res = await c.tools().find((x) => x.name === tool.name)!.run(args);
+          return `[${this.labelOf(c.g().id)}${positional ? ` move ${c.s.n}` : ''}, not shown] ${res}`;
         },
       };
     });
@@ -726,26 +731,26 @@ export class Coach {
 
   private backgroundNote(): string {
     const st = this.library?.state();
-    return st ? `analyse de fond : ${st.done}/${st.total} parties 19×19${st.paused ? ' (en pause)' : ''}` : '';
+    return st ? `background analysis: ${st.done}/${st.total} ${st.size}×${st.size} games${st.paused ? ' (paused)' : ''}` : '';
   }
 
   async playerStats(n: number): Promise<string> {
     const items: { game: Game; analysis: GameAnalysis }[] = [];
     for await (const it of this.analysedGames(n)) items.push(it);
-    if (!items.length) return `aucune partie analysée pour l'instant · ${this.backgroundNote()}`;
+    if (!items.length) return `no analysed game yet · ${this.backgroundNote()}`;
     const p = summarizePlayer(items);
     const span = `${items.at(-1)!.game.date ?? ''} → ${items[0].game.date ?? ''}`.trim();
     return [
-      `${p.games} parties analysées${span !== '→' ? ` (${span})` : ''}, ${p.moves} coups · perte moyenne ${p.avgLoss} pt/coup · ${p.bigErrors} fautes ≥ 5 pts`,
-      'par phase : ' + p.byPhase.map((b) => `${b.phase} ${b.avgLoss} (${b.bigErrors} fautes)`).join(' · '),
-      `suivis coûteux : ${p.follow} (-${p.followLoss} pts) · punitions ratées : ${p.missedPunish} · points ignorés : ${p.ignored} séquences (-${p.ignoredLoss} pts)`,
+      `${count(p.games, 'analysed game')}${span !== '→' ? ` (${span})` : ''}, ${p.moves} moves · average loss ${p.avgLoss} pt/move · ${p.bigErrors} mistakes ≥ 5 pts`,
+      'by phase: ' + p.byPhase.map((b) => `${b.phase} ${b.avgLoss} (${b.bigErrors} mistakes)`).join(' · '),
+      `costly followed moves: ${p.follow} (-${p.followLoss} pts) · missed punishments: ${p.missedPunish} · ignored points: ${p.ignored} sequences (-${p.ignoredLoss} pts)`,
       this.backgroundNote(),
     ].filter(Boolean).join('\n');
   }
 
   async momentsAcross(n: number, perGame: number, minLoss: number, range?: string): Promise<string> {
     const m = range ? /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(range) : null;
-    if (range && !m) return 'plage de coups attendue sous la forme « 30-60 »';
+    if (range && !m) return 'move range expected in the form "30-60"';
     const [lo, hi] = m ? [+m[1], +m[2]] : [0, Infinity];
     const out: string[] = [];
     let games = 0;
@@ -755,9 +760,9 @@ export class Coach {
         .filter((x) => x.loss >= minLoss && x.n >= lo && x.n <= hi)
         .slice(0, perGame);
       const res = game.result ? ` ${game.result}` : '';
-      out.push(`${this.labelOf(game.id)} (${colorName(game.userColor!)}${res}) : ${ms.map((x) => `${x.streak ? '' : 'coup '}${fmtMoment(x)}`).join(' ; ') || 'rien au-dessus du seuil'}`);
+      out.push(`${this.labelOf(game.id)} (${colorName(game.userColor!)}${res}): ${ms.map((x) => `${x.streak ? '' : 'move '}${fmtMoment(x)}`).join('; ') || 'nothing above the threshold'}`);
     }
-    if (!games) return `aucune partie analysée pour l'instant · ${this.backgroundNote()}`;
+    if (!games) return `no analysed game yet · ${this.backgroundNote()}`;
     return [...out, this.backgroundNote()].filter(Boolean).join('\n');
   }
 

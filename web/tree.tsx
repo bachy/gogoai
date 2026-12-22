@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { ClientMsg, RevView, ViewState } from '../shared/protocol.js';
 import { currentNode, graph } from '../shared/graph.js';
+import { t } from '../shared/i18n.js';
 
 const H = 25, LANE = 44, GUTTER = 32; // hauteur d'une rangée, largeur d'une colonne, marge des numéros
 const x = (lane: number) => GUTTER + lane * LANE + LANE / 2;
@@ -51,7 +52,7 @@ export function TreePanel({ view, send }: { view: ViewState; send: (m: ClientMsg
             <button key={r.ref} data-ref={r.ref}
               class={'node ' + (r.move ? (r.move.color === 'B' ? 'b' : 'w') : 'pos') + (i === here ? ' here' : '') + (!r.rev && moments.has(r.row) ? ' key' : '')}
               style={{ left: `${x(r.lane)}px`, top: `${y(r.row)}px` }}
-              title={r.rev ? `${r.ref}${r.rev.title ? ` · ${r.rev.title}` : ''}` : moments.has(r.row) ? `Moment clé : ${moments.get(r.row)!.label}` : `coup ${r.row}`}
+              title={r.rev ? `${r.ref}${r.rev.title ? ` · ${r.rev.title}` : ''}` : moments.has(r.row) ? t('tree.moment', { label: moments.get(r.row)!.label }) : `${t('ref.move')} ${r.row}`}
               onClick={() => send({ type: 'show', ref: r.ref })}>
               {r.move ? r.move.p : r.rev ? '◆' : '·'}
             </button>
@@ -69,7 +70,7 @@ export function TreePanel({ view, send }: { view: ViewState; send: (m: ClientMsg
         </div>
       </div>
       {cur?.rev ? <Detail r={cur.rev} view={view} send={send} />
-        : cur && moments.has(cur.row) && <div class="detail">Moment clé : {moments.get(cur.row)!.label} <span class="loss">−{Math.round(moments.get(cur.row)!.loss)}</span></div>}
+        : cur && moments.has(cur.row) && <div class="detail">{t('tree.moment', { label: moments.get(cur.row)!.label })} <span class="loss">−{Math.round(moments.get(cur.row)!.loss)}</span></div>}
     </div>
   );
 }
@@ -77,17 +78,17 @@ export function TreePanel({ view, send }: { view: ViewState; send: (m: ClientMsg
 /** Variante affichée : titre complet, renommer, supprimer. */
 function Detail({ r, view, send }: { r: RevView; view: ViewState; send: (m: ClientMsg) => void }) {
   const rename = () => {
-    const t = prompt(`Titre de ${r.id}`, r.title ?? '');
-    if (t !== null) send({ type: 'rename-rev', id: r.id, title: t });
+    const title = prompt(t('tree.renamePrompt', { id: r.id }), r.title ?? '');
+    if (title !== null) send({ type: 'rename-rev', id: r.id, title });
   };
   const remove = () => {
-    const sub = view.tree.some((c) => c.parent === r.id) ? ' et ses sous-variantes' : '';
-    if (confirm(`Supprimer ${r.id}${sub} ?`)) send({ type: 'delete-rev', id: r.id });
+    const sub = view.tree.some((c) => c.parent === r.id);
+    if (confirm(t(sub ? 'tree.deleteSub' : 'tree.delete', { id: r.id }))) send({ type: 'delete-rev', id: r.id });
   };
   return (
     <div class="detail">
-      <b class={r.owner}>{r.id}</b> {r.title ?? (r.owner === 'user' ? 'essai' : 'variante du coach')}
-      <div class="acts"><button onClick={rename}>Renommer</button><button onClick={remove}>Supprimer</button></div>
+      <b class={r.owner}>{r.id}</b> {r.title ?? (t(r.owner === 'user' ? 'trial' : 'tree.coachVariation'))}
+      <div class="acts"><button onClick={rename}>{t('tree.rename')}</button><button onClick={remove}>{t('tree.remove')}</button></div>
     </div>
   );
 }

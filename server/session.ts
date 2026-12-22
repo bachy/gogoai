@@ -8,6 +8,7 @@ import type { GameAnalysis, TurnInfo } from './analysis.js';
 import { aiView } from './overlay.js';
 import type { KeyMoment } from './stats.js';
 import { Tree, type Mark, type Pos } from './tree.js';
+import { t } from '../shared/i18n.js';
 import type { NavDir, Owner, ViewState } from '../shared/protocol.js';
 
 export interface Position { board: Board; moves: Move[]; toPlay: Color; last: Move | null }
@@ -119,12 +120,12 @@ export class Session extends EventEmitter {
 
   /**
    * Joue des coups en variante, couleurs alternées, et les range dans l'arbre.
-   * from : 'partie' (défaut : la position de partie dont part l'affichage), 'affiche', ou une position.
+   * from : 'game' (défaut : la position de partie dont part l'affichage), 'shown', ou une position.
    */
-  playVariation(points: (Vertex | null)[], owner: Owner, opts: { from?: 'partie' | 'affiche' | Pos; firstColor?: Color } = {}) {
+  playVariation(points: (Vertex | null)[], owner: Owner, opts: { from?: 'game' | 'shown' | Pos; firstColor?: Color } = {}) {
     this.requireGame();
-    const from = opts.from ?? 'partie';
-    const start: Pos = typeof from === 'object' ? from : from === 'affiche' || this.cur.step === 0 ? this.cur : { n: this.n, rev: null, step: 0 };
+    const from = opts.from ?? 'game';
+    const start: Pos = typeof from === 'object' ? from : from === 'shown' || this.cur.step === 0 ? this.cur : { n: this.n, rev: null, step: 0 };
     let { board, toPlay } = this.position(start);
     if (opts.firstColor) toPlay = opts.firstColor;
     const captured: Vertex[] = [];
@@ -132,7 +133,7 @@ export class Session extends EventEmitter {
     for (const v of points) {
       let r;
       try { r = play(board, toPlay, v); } catch (e: any) {
-        throw new Error(`coup ${added.length + 1} (${toPlay === 'B' ? 'Noir' : 'Blanc'} ${toGtp(v, this.game!.size)}) : ${e.message} — rien n'a été posé`);
+        throw new Error(t('err.illegalAt', { n: added.length + 1, color: t(toPlay === 'B' ? 'black' : 'white'), point: toGtp(v, this.game!.size), msg: e.message }));
       }
       added.push({ color: toPlay, v });
       captured.push(...r.captured);
@@ -226,7 +227,7 @@ export class Session extends EventEmitter {
   /** Clic utilisateur. En mode essai : joue un coup ; sinon : sélectionne un point. */
   userClick(v: Vertex) {
     if (!this.game) return;
-    if (this.essai) this.playVariation([v], 'user', { from: 'affiche' });
+    if (this.essai) this.playVariation([v], 'user', { from: 'shown' });
     else {
       this.selected = sameV(this.selected, v) ? null : v;
       if (this.selected) this.pendingPoints.push(v);
@@ -235,30 +236,30 @@ export class Session extends EventEmitter {
   }
 
   fmtMoves(moves: Move[]) {
-    return moves.map((m) => `${m.color === 'B' ? 'N' : 'B'} ${toGtp(m.v, this.game!.size)}`).join(', ');
+    return moves.map((m) => `${m.color} ${toGtp(m.v, this.game!.size)}`).join(', ');
   }
 
-  /** « coup 95 » ou « coup 95 · V2.3 (essai de bhbh) : N K5, B J2, N H2 ». */
+  /** Pour le coach : « move 95 » ou « move 95 · V2.3 (user's trial): B K5, W J2, B H2 ». */
   describePosition(): string {
     const { n, rev, step } = this.cur;
-    if (!rev) return `coup ${n}`;
+    if (!rev) return `move ${n}`;
     const r = this.tree.holder(rev, step);
     const moves = this.fmtMoves(this.tree.line(rev).slice(0, step));
-    return `coup ${n} · ${this.ref} (${r.owner === 'user' ? 'essai de l\'utilisateur' : 'coach'})${moves ? ` : ${moves}` : ''}`;
+    return `move ${n} · ${this.ref} (${r.owner === 'user' ? "user's trial" : 'coach'})${moves ? `: ${moves}` : ''}`;
   }
 
-  /** Contexte joint au message : « [goban: coup 124 · V2.1 (…) : N H10 · point montré K12] ». */
+  /** Contexte joint au message : « [goban: move 124 · V2.1 (…): B H10 · point shown K12] ». */
   takeUserContext(): string {
     if (!this.game) return '';
     const parts = [this.describePosition()];
     const pts = this.pendingPoints.map((v) => toGtp(v, this.game!.size));
-    if (pts.length) parts.push('point montré ' + [...new Set(pts)].join(' '));
+    if (pts.length) parts.push('point shown ' + [...new Set(pts)].join(' '));
     this.pendingPoints = [];
     return `[goban: ${parts.join(' · ')}]`;
   }
 
   requireGame(): Game {
-    if (!this.game) throw new Error('aucune partie ouverte (utiliser ouvrir_partie)');
+    if (!this.game) throw new Error(t('err.noGame'));
     return this.game;
   }
 
@@ -275,7 +276,7 @@ export class Session extends EventEmitter {
     const r = rev ? this.tree.need(rev) : null;
     const depth = (id: string | null): number => (id ? 1 + depth(this.tree.need(id).parent) : 0);
     const curve = this.analysis
-      ? this.analysis.turns.map((t) => (t ? Math.round(t.lead * (g.userColor === 'W' ? -1 : 1) * 10) / 10 : null))
+      ? this.analysis.turns.map((x) => (x ? Math.round(x.lead * (g.userColor === 'W' ? -1 : 1) * 10) / 10 : null))
       : [];
     return {
       game: { id: g.id, black: g.black, white: g.white, result: g.result, userColor: g.userColor, total: g.moves.length, komi: g.komi, size: g.size },

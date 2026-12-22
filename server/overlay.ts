@@ -5,6 +5,7 @@ import { type TurnInfo, summarize } from './analysis.js';
 import { buildQuery, type KataGo, type Query } from './katago.js';
 import type { Session } from './session.js';
 import type { Pos } from './tree.js';
+import { t } from '../shared/i18n.js';
 
 const MAX_CANDS = 6;
 const MIN_SHARE = 0.1; // part des visites sous laquelle un candidat n'est pas fiable
@@ -96,7 +97,7 @@ export class Overlay {
       }
     } catch (e: any) {
       this.failed = key; // ne pas réessayer en boucle la même position
-      s.emit('status', `analyse de la position : ${e.message}`);
+      s.emit('status', t('msg.analysisFailed', { msg: e.message }));
     } finally {
       this.running = false;
       s.changed(); // rafraîchit, et relance pour la position affichée si elle a changé entre-temps

@@ -7,6 +7,7 @@ import { dirname } from 'node:path';
 import { sameV, type Vertex } from '../shared/coords.js';
 import type { MarkerType, Owner } from '../shared/protocol.js';
 import type { Move } from './game.js';
+import { t } from '../shared/i18n.js';
 
 export interface Mark { v: Vertex; type: MarkerType; label?: string }
 
@@ -54,7 +55,7 @@ export class Tree {
   get(id: string): Rev | undefined { return this.revs.find((r) => r.id === id); }
   need(id: string): Rev {
     const r = this.get(id);
-    if (!r) throw new Error(`variante ${id} inconnue`);
+    if (!r) throw new Error(t('err.noVariation', { id }));
     return r;
   }
   end(r: Rev) { return r.at + r.moves.length; }
@@ -152,10 +153,10 @@ export class Tree {
     const s = ref.trim();
     if (/^\d+$/.test(s)) return { n: parseInt(s, 10), rev: null, step: 0 };
     const m = /^V(\w+)(?:\.(\d+))?$/i.exec(s);
-    if (!m) throw new Error(`référence invalide : ${ref}`);
+    if (!m) throw new Error(t('err.badRef', { ref }));
     const r = this.need('V' + m[1].toLowerCase());
     const step = m[2] === undefined ? this.end(r) : parseInt(m[2], 10);
-    if (step > this.end(r)) throw new Error(`${r.id} s'arrête au pas ${this.end(r)}`);
+    if (step > this.end(r)) throw new Error(t('err.variationEnd', { id: r.id, end: this.end(r) }));
     return { n: r.n, rev: r.id, step };
   }
 }

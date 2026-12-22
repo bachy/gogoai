@@ -3,10 +3,11 @@ import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import WebSocket from 'ws';
 const [out, js = '', wait = '2500'] = process.argv.slice(2);
-const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', '--remote-debugging-port=9333', '--user-data-dir=/tmp/gc-cdp', `--window-size=${process.env.SIZE ?? '1600,950'}`, 'about:blank'], { stdio: 'ignore' });
+const port = process.env.CDP_PORT ?? '9333';   // un port par capture pour en lancer plusieurs à la fois
+const chrome = spawn('chromium', ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=/tmp/gc-cdp-${port}`, `--window-size=${process.env.SIZE ?? '1600,950'}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 await sleep(1500);
-const tabs = await (await fetch('http://127.0.0.1:9333/json')).json();
+const tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 const ws = new WebSocket(tabs.find((t: any) => t.type === 'page').webSocketDebuggerUrl);
 await new Promise((r) => ws.on('open', r));
 let id = 0;

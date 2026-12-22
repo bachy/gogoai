@@ -1,3 +1,5 @@
+import { spawnError } from './bridge.js';
+import { t } from '../shared/i18n.js';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { type Color, type Vertex, toGtp } from '../shared/coords.js';
@@ -70,6 +72,8 @@ export class KataGo {
       const p = spawn(this.bin, ['analysis', '-config', this.config, '-model', this.model], { stdio: 'pipe', cwd: this.cwd });
       this.proc = p;
       let started = false;
+      p.stdin.on('error', () => {});
+      p.on('error', (e) => { this.proc = null; reject(new Error(spawnError(this.bin, e))); });   // programme introuvable
       createInterface({ input: p.stderr }).on('line', (l) => {
         this.stderrTail.push(l);
         if (this.stderrTail.length > 30) this.stderrTail.shift();
@@ -77,7 +81,7 @@ export class KataGo {
       });
       createInterface({ input: p.stdout }).on('line', (l) => this.onLine(l));
       p.on('exit', (code) => {
-        const err = new Error(`KataGo arrêté (code ${code}) : ${this.stderrTail.slice(-5).join(' | ')}`);
+        const err = new Error(t('msg.kataStopped', { code: code ?? '?', detail: this.stderrTail.slice(-5).join(' | ') }));
         if (!started) reject(err);
         for (const pd of this.pending.values()) pd.reject(err);
         this.pending.clear();
@@ -96,7 +100,7 @@ export class KataGo {
     try { r = JSON.parse(line); } catch { return; }
     const pd = this.pending.get(r.id);
     if (!pd) return;
-    if (r.error) { this.pending.delete(r.id); pd.reject(new Error(`KataGo : ${r.error} ${r.field ?? ''}`)); return; }
+    if (r.error) { this.pending.delete(r.id); pd.reject(new Error(`KataGo: ${r.error} ${r.field ?? ''}`)); return; }
     if (r.warning && !r.moveInfos) return;
     if (r.isDuringSearch) return;
     pd.onResult(r);
@@ -119,7 +123,7 @@ export class KataGo {
    *  (ou, en arrière-plan, quand la requête est interrompue : résultat partiel). */
   async run(q: Query, onTurn?: (r: KResponse) => void, opts: { background?: boolean } = {}): Promise<KResponse[]> {
     await this.ready;
-    if (!this.proc) throw new Error('KataGo non démarré');
+    if (!this.proc) throw new Error('KataGo is not running');
     const id = `q${++this.seq}`;
     const turns = q.analyzeTurns ?? [q.moves.length];
     const out: KResponse[] = [];

@@ -1,5 +1,6 @@
 // Interface commune des ponts vers un LLM coach (Claude Code, Mistral Vibe).
 import type { EventEmitter } from 'node:events';
+import { t } from '../shared/i18n.js';
 import type { CoachEngine } from '../shared/protocol.js';
 
 export type { CoachEngine };
@@ -17,6 +18,9 @@ export interface CoachBridge extends EventEmitter {
   stop(): void;
   close(): void;
 }
+
+/** Message d'un programme qui n'a pas pu être lancé. */
+export const spawnError = (bin: string, e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? t('msg.notFound', { bin }) : e.message);
 
 export function shortArgs(input: any): string {
   if (!input || typeof input !== 'object') return '';

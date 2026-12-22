@@ -9,7 +9,7 @@ const store = new AnalysisStore(ROOT + '/data/analysis', null as any, cfg.katago
 for (const id of process.argv.slice(2)) {
   const g = parseSgf(readFileSync(`${ROOT}/test/fixtures/${id}.sgf`, 'utf8'), id, cfg.ogsUser);
   const a = store.peek(g, cfg.katago.fullVisits)!;
-  console.log(`== ${id} · bhbh ${g.userColor} · analyse ${Math.round(store.progress(a) * 100)}%`);
+  console.log(`== ${id} · ${cfg.ogsUser} ${g.userColor} · analyse ${Math.round(store.progress(a) * 100)}%`);
   const st = moveStats(g, a).filter((s) => s.color === g.userColor);
   console.log('pires coups :', st.slice().sort((x, y) => y.loss - x.loss).slice(0, 12).map((s) => `${s.n} ${s.move} -${s.loss.toFixed(1)} (${s.best})`).join(' · '));
   console.log('streaks :'); for (const s of ignoredStreaks(g, a, g.userColor!)) console.log('  ', JSON.stringify(s));

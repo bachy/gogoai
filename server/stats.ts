@@ -154,9 +154,9 @@ export function keyMoments(g: Game, a: GameAnalysis, color: Color, max = 8): Key
 export function fmtMoment(m: KeyMoment): string {
   if (m.streak) {
     const st = m.streak;
-    return `${st.from}-${st.to} ${st.points.join('/')} ignoré ${st.count}× (-${st.loss} au total ; pire : ${m.n} ${m.move} ${fmtLead(-m.loss)}, mieux ${m.best})`;
+    return `${st.from}-${st.to} ${st.points.join('/')} ignored ${st.count}× (-${st.loss} in total; worst: ${m.n} ${m.move} ${fmtLead(-m.loss)}, better ${m.best})`;
   }
-  return `${m.n} ${m.move} (${fmtLead(-m.loss)}, mieux ${m.best})`;
+  return `${m.n} ${m.move} (${fmtLead(-m.loss)}, better ${m.best})`;
 }
 
 export interface PlayerSummary {

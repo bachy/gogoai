@@ -2,7 +2,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { createInterface } from 'node:readline';
-import { shortArgs, type CoachBridge } from './bridge.js';
+import { shortArgs, spawnError, type CoachBridge } from './bridge.js';
+import { getLang, t } from '../shared/i18n.js';
 
 export interface ClaudeOptions {
   bin: string;
@@ -42,7 +43,7 @@ export class ClaudeBridge extends EventEmitter implements CoachBridge {
       '--allowedTools', 'mcp__goban__*',
       '--permission-mode', 'dontAsk',
       '--append-system-prompt-file', this.o.systemPromptFile,
-      '--system-prompt-snapshot', 'off',  // coach.md modifié = appliqué aussi aux conversations reprises
+      '--system-prompt-snapshot', 'off',  // consignes modifiées = appliqué aussi aux conversations reprises
     ];
     if (this.sessionId) a.push('--resume', this.sessionId);
     return a;
@@ -55,11 +56,17 @@ export class ClaudeBridge extends EventEmitter implements CoachBridge {
     this.stderr = [];
     createInterface({ input: p.stdout }).on('line', (l) => this.onLine(l));
     createInterface({ input: p.stderr }).on('line', (l) => { this.stderr.push(l); if (this.stderr.length > 20) this.stderr.shift(); });
+    p.stdin.on('error', () => {});   // programme absent ou tué : 'error' ou 'exit' le dit
+    p.on('error', (e) => {
+      if (this.proc !== p) return;
+      this.proc = null;
+      if (this.busy) { this.busy = false; this.emit('end', { error: spawnError(this.o.bin, e) }); }
+    });
     p.on('exit', (code, sig) => {
       this.proc = null;
       if (this.busy) {
         this.busy = false;
-        const why = this.stopping || sig === 'SIGTERM' ? 'interrompu' : `claude s'est arrêté (code ${code}) ${this.stderr.slice(-3).join(' ')}`;
+        const why = this.stopping || sig === 'SIGTERM' ? t('msg.interrupted') : t('msg.stopped', { bin: 'claude', code: code ?? '?', detail: this.stderr.slice(-3).join(' ') });
         this.emit('end', { error: why });
       }
       this.stopping = false;
@@ -68,7 +75,7 @@ export class ClaudeBridge extends EventEmitter implements CoachBridge {
   }
 
   send(text: string) {
-    if (this.busy) throw new Error('Claude est déjà en train de répondre');
+    if (this.busy) throw new Error(t('msg.coachBusy'));
     this.ensure();
     this.busy = true;
     const msg = { type: 'user', message: { role: 'user', content: text } };
@@ -100,9 +107,9 @@ export class ClaudeBridge extends EventEmitter implements CoachBridge {
         } else if (d.subtype === 'api_retry') {
           const err = JSON.stringify(d.error ?? d.error_status ?? '');
           const delay = d.retry_delay_ms ?? d.retryDelayMs;
-          const at = delay ? new Date(Date.now() + delay).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+          const at = delay ? new Date(Date.now() + delay).toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' }) : '';
           const limit = /usage_limit|rate_limit|429/.test(err);
-          this.emit('status', limit ? `limite d'usage atteinte${at ? `, reprise vers ${at}` : ''}` : `nouvel essai de l'API${at ? ` à ${at}` : ''}`, 'warn');
+          this.emit('status', limit ? usage(at) : t('msg.apiRetry'), 'warn');
         }
         break;
       case 'stream_event': {
@@ -126,24 +133,26 @@ export class ClaudeBridge extends EventEmitter implements CoachBridge {
       case 'rate_limit_event': {
         const info = d.rate_limit_info ?? d;
         if (info?.status && info.status !== 'allowed') {
-          const at = info.resetsAt ? new Date(info.resetsAt * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
-          this.emit('status', `limite d'usage : ${info.status}${at ? `, reprise vers ${at}` : ''}`, 'warn');
+          const at = info.resetsAt ? new Date(info.resetsAt * 1000).toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' }) : '';
+          this.emit('status', usage(at), 'warn');
         }
         break;
       }
       case 'result':
         this.busy = false;
         if (d.session_id) this.sessionId = d.session_id;
-        this.emit('end', { error: d.is_error ? (d.result || d.subtype || 'erreur') : undefined, cost: d.total_cost_usd });
+        this.emit('end', { error: d.is_error ? (d.result || d.subtype || 'error') : undefined, cost: d.total_cost_usd });
         break;
     }
   }
 }
 
+const usage = (at: string) => (at ? t('msg.usageLimitUntil', { at }) : t('msg.usageLimit'));
+
 /** Environnement sans les variables d'une éventuelle session Claude Code parente (lancement depuis un terminal Claude). */
 function cleanEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_EFFORT)/.test(k)) env[k] = v;
-  env.MCP_TOOL_TIMEOUT ??= '180000'; // demontrer_statut peut prendre une minute
+  env.MCP_TOOL_TIMEOUT ??= '180000'; // demonstrate_status peut prendre une minute
   return env;
 }

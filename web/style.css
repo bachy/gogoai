@@ -54,6 +54,7 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .tabs { display: flex; align-items: flex-end; gap: .2rem; padding: 0 .6rem; }
 .tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted);
   padding: .45rem .6rem .4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 14rem; }
+.tabs .tab:not(:first-child) { flex: none; }   /* seul le nom de la partie se raccourcit */
 .tab:hover:not(:disabled) { color: var(--ink); border-color: transparent; border-bottom-color: var(--line); }
 .tab.active, .tab.active:hover:not(:disabled) { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .tabs .icon { border: none; background: none; padding: .3rem .4rem; margin-bottom: .15rem; opacity: .55; }
@@ -130,7 +131,7 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
   background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: .25rem; z-index: 5; box-shadow: 0 4px 16px #0008; }
 .mention { border: none; background: none; text-align: left; padding: .3rem .5rem; display: flex; gap: .6rem; justify-content: space-between; }
 .mention.sel { background: var(--user); }
-.mention.claude { color: var(--claude); } .mention.vibe { color: var(--vibe); } .mention.tous { color: var(--ink); }
+.mention.claude { color: var(--claude); } .mention.vibe { color: var(--vibe); } .mention.all { color: var(--ink); }
 .composer textarea { flex: 1; resize: none; font-size: 1.1rem; padding: .5rem .6rem; border: 1px solid var(--line); border-radius: 8px; }
 .composer textarea:focus { outline: none; border-color: var(--accent); }
 .composer .stop { background: var(--err-bg); }
@@ -200,7 +201,7 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; }
 .goban-box { height: 100%; padding: .6rem; display: flex; align-items: center; justify-content: center; }
 .goban-box.essai .shudan-goban { box-shadow: 0 0 0 3px #6fae7f99; }
-/* thème OGS de bhbh : goban « Plain », pierres noires « Night », blanches « Plain », ombre « mid ».
+/* thème OGS : goban « Plain », pierres noires « Night », blanches « Plain », ombre « mid ».
    Valeurs reprises de la bibliothèque goban, (C) Online-Go.com, licence Apache 2.0. */
 .shudan-goban {
   --shudan-board-border-width: 0px;
@@ -257,3 +258,31 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .shudan-vertex[class*='shudan-heat_'] .shudan-paint { display: none; }
 /* suite prévue, au survol d'un coup candidat */
 .shudan-vertex:not(.shudan-sign_0).shudan-dimmed .shudan-stone { opacity: .82; }
+
+/* ----- réglages ----- */
+.overlay { position: fixed; inset: 0; z-index: 20; background: #000a; display: flex; align-items: center; justify-content: center; padding: 1.5rem; }
+.settings { width: 46rem; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 40px #000a; }
+.settings h2 { margin: 0; padding: .9rem 1.2rem; font-size: 1.1rem; border-bottom: 1px solid var(--line); }
+.settings .fields { flex: 1; min-height: 0; overflow-y: auto; padding: .4rem 1.2rem 1rem; }
+.settings .welcome { margin: .8rem 0 0; padding: .5rem .7rem; border-radius: 6px; background: var(--info-bg); }
+.settings fieldset { border: none; margin: 1rem 0 0; padding: 0; }
+.settings legend { padding: 0; font-weight: 600; color: var(--accent); }
+.settings .row { display: grid; grid-template-columns: 15rem 1fr; gap: .1rem 1rem; margin-top: .7rem; align-items: center; }
+.settings .row small { grid-column: 2; color: var(--muted); }
+.settings .row.invalid small { color: var(--bad); }
+.settings .restart { color: var(--muted); }
+.settings input, .settings select, .settings textarea { font: inherit; color: var(--ink); background: var(--raised); width: 100%; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px; }
+.settings textarea { resize: vertical; }
+.settings input[type=number] { width: 8rem; }
+.settings select { width: auto; justify-self: start; }
+.settings :is(input, select, textarea):focus { outline: none; border-color: var(--accent); }
+.settings .row.invalid :is(input, select, textarea) { border-color: var(--bad); }
+.settings .kata-state { margin: .5rem 0 0; font-size: .9rem; color: var(--muted); overflow-wrap: anywhere; }
+.settings .kata-state.ready { color: var(--good); } .settings .kata-state.error { color: var(--bad); }
+.settings footer { display: flex; gap: .6rem; align-items: center; padding: .8rem 1.2rem; border-top: 1px solid var(--line); }
+.settings footer .muted { flex: 1; font-size: .8rem; }
+.settings .primary { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; }
+.left header .bar .icon { border: none; background: none; padding: .1rem .3rem; opacity: .7; }
+.left header .bar .icon:hover { opacity: 1; }
+@media (max-width: 640px) { .settings .row { grid-template-columns: 1fr; } .settings .row small { grid-column: 1; } }
+.katago.failed { color: var(--bad); }

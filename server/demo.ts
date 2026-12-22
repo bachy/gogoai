@@ -5,8 +5,8 @@ import { type Color, type Vertex, colorOf, dist, fromGtp, other, signOf, toGtp }
 import { type Game, type Move, play } from './game.js';
 import { type KataGo, type KMoveInfo, type KResponse, type Query, buildQuery } from './katago.js';
 
-export type Status = 'vivant' | 'mort' | 'à régler' | 'incertain';
-export interface Line { moves: Move[]; outcome: 'capturé' | 'mort' | 'vivant' | 'non conclu' }
+export type Status = 'alive' | 'dead' | 'unsettled' | 'unclear';
+export interface Line { moves: Move[]; outcome: 'captured' | 'dead' | 'alive' | 'inconclusive' }
 export interface Demo {
   color: Color;        // couleur du groupe
   stones: Vertex[];
@@ -108,15 +108,15 @@ export class GroupDemo {
     const [rd, ra] = await Promise.all([this.local(board, null, D), this.local(board, null, A)]);
     const a = rd ? this.survival(rd.ownership!) : -1; // le groupe joue en premier
     const b = ra ? this.survival(ra.ownership!) : 1;  // l'adversaire joue en premier
-    const status: Status = a < -0.6 && b < -0.6 ? 'mort' : a > 0.6 && b > 0.6 ? 'vivant' : a > 0.3 && b < -0.3 ? 'à régler' : 'incertain';
-    const kill = status === 'à régler' ? this.pick(ra!, A) : undefined;
-    const save = status === 'à régler' ? this.pick(rd!, D) : undefined;
-    const trying = status === 'vivant' ? A : D;
+    const status: Status = a < -0.6 && b < -0.6 ? 'dead' : a > 0.6 && b > 0.6 ? 'alive' : a > 0.3 && b < -0.3 ? 'unsettled' : 'unclear';
+    const kill = status === 'unsettled' ? this.pick(ra!, A) : undefined;
+    const save = status === 'unsettled' ? this.pick(rd!, D) : undefined;
+    const trying = status === 'alive' ? A : D;
     const demo: Demo = { color: D, stones: this.stones, status, trying, key: kill && this.move(kill, A), saving: save && this.move(save, D) };
     onStatus(demo);
 
     let start = board, prefix: Move[] = [];
-    let root = status === 'vivant' ? ra : rd;
+    let root = status === 'alive' ? ra : rd;
     if (demo.key) {
       prefix = [demo.key];
       start = play(board, A, demo.key.v).board;
@@ -133,9 +133,9 @@ export class GroupDemo {
     let board = play(start, T, first.v).board;
     let surv = 0;
     const line = () => [...this.base.moves, ...prefix, ...moves];
-    const verdict = (): Line['outcome'] => (surv > 0.6 ? 'vivant' : surv < -0.6 ? 'mort' : 'non conclu');
+    const verdict = (): Line['outcome'] => (surv > 0.6 ? 'alive' : surv < -0.6 ? 'dead' : 'inconclusive');
     while (moves.length < MAX_PLIES) {
-      if (this.captured(board)) return { moves, outcome: 'capturé' };
+      if (this.captured(board)) return { moves, outcome: 'captured' };
       const turn = moves.length % 2 ? R : T;
       const take = signOf(turn) === this.sign ? null : this.capture(board);
       if (take) { // groupe en atari : la capture est certaine, inutile de demander à KataGo
@@ -155,6 +155,6 @@ export class GroupDemo {
       board = play(board, turn, mv.v).board;
       moves.push(mv);
     }
-    return { moves, outcome: this.captured(board) ? 'capturé' : verdict() };
+    return { moves, outcome: this.captured(board) ? 'captured' : verdict() };
   }
 }

@@ -7,14 +7,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { shortArgs, type CoachBridge } from './bridge.js';
+import { shortArgs, spawnError, type CoachBridge } from './bridge.js';
+import { t } from '../shared/i18n.js';
 
 export interface VibeOptions {
   bin: string;
   model: string;
   home: string;            // VIBE_HOME (voir writeVibeHome)
   cwd: string;             // dossier vide dédié
-  promptFiles: string[];   // concaténés en prompt système à chaque message
+  prompt: () => string;    // prompt système, relu à chaque message
   resume?: string;
   maxTurns: number;
   timeLimit: number;       // secondes par message
@@ -31,7 +32,7 @@ export function writeVibeHome(home: string, mcpUrl: string, token: string, model
     'name = "goban"',
     'transport = "streamable-http"',
     `url = ${JSON.stringify(mcpUrl)}`,
-    'prompt = "Goban de gogoai : position, navigation, analyse KataGo, marques, variantes, statut des groupes"',
+    'prompt = "gogoai go board: position, navigation, KataGo analysis, marks, variations, group status"',
     'tool_timeout_sec = 180',
     `headers = { Authorization = ${JSON.stringify(`Bearer ${token}`)} }`,
     '',
@@ -58,7 +59,7 @@ export class VibeBridge extends EventEmitter implements CoachBridge {
   }
 
   send(text: string) {
-    if (this.busy) throw new Error('Vibe est déjà en train de répondre');
+    if (this.busy) throw new Error(t('msg.coachBusy'));
     this.busy = true;
     this.stopping = false;
     this.lastWasText = false;
@@ -66,7 +67,7 @@ export class VibeBridge extends EventEmitter implements CoachBridge {
     this.sessionId ??= randomUUID();
 
     const promptFile = join(this.o.home, 'prompt.md');
-    writeFileSync(promptFile, this.o.promptFiles.map((f) => readFileSync(f, 'utf8')).join('\n\n'));
+    writeFileSync(promptFile, this.o.prompt());
     const out = mkdtempSync(join(tmpdir(), 'gogoai-vibe-'));
     const args = [
       '-p', '--output', 'streaming',
@@ -82,7 +83,9 @@ export class VibeBridge extends EventEmitter implements CoachBridge {
     this.proc = p;
     createInterface({ input: p.stdout }).on('line', (l) => this.onLine(l));
     createInterface({ input: p.stderr }).on('line', (l) => { this.stderr.push(l); if (this.stderr.length > 20) this.stderr.shift(); });
-    p.on('error', (e) => this.stderr.push(e.message));
+    let failed: string | undefined;
+    p.stdin.on('error', () => {});
+    p.on('error', (e) => { failed = spawnError(this.o.bin, e); });
     p.on('close', (code) => {
       this.proc = null;
       const exp = readExport(out);
@@ -90,9 +93,10 @@ export class VibeBridge extends EventEmitter implements CoachBridge {
       if (!this.busy) { this.emit('exit'); return; }   // close() pendant la réponse
       this.busy = false;
       let error: string | undefined;
-      if (this.stopping) error = 'interrompu';
-      else if (exp?.error) error = `vibe : ${typeof exp.error === 'string' ? exp.error : JSON.stringify(exp.error)}`;
-      else if (code !== 0) error = `vibe s'est arrêté (code ${code}${exp?.stop_reason ? `, ${exp.stop_reason}` : ''}) ${this.stderr.filter((l) => !/keyring/.test(l)).slice(-3).join(' ')}`;
+      if (failed) error = failed;
+      else if (this.stopping) error = t('msg.interrupted');
+      else if (exp?.error) error = `vibe: ${typeof exp.error === 'string' ? exp.error : JSON.stringify(exp.error)}`;
+      else if (code !== 0) error = t('msg.stopped', { bin: 'vibe', code: `${code}${exp?.stop_reason ? `, ${exp.stop_reason}` : ''}`, detail: this.stderr.filter((l) => !/keyring/.test(l)).slice(-3).join(' ') });
       this.emit('end', { error, cost: exp?.cost_usd || undefined });
       this.emit('exit');
     });
