@@ -4,7 +4,7 @@ Revue de parties de go en local : **chat avec deux coaches à gauche, arbre des 
 Les coaches, **Claude** et **Vibe** (Mistral), commentent, posent des marques, jouent des variantes et vérifient tout
 avec **KataGo en local**. Les deux passent par leur CLI et un abonnement (Claude Code, Mistral Vibe), sans clé API.
 
-![Le coach montre le moment clé : la coupe en K5, avec les groupes marqués](docs/revue.webp)
+![Le coach montre un moment clé : la coupe en B11, avec les groupes marqués](docs/revue.webp)
 
 Le coach montre **un moment à la fois** : il affiche la position, marque les pierres dont il parle, montre le bon coup
 et l'explique, sans devinettes. Chaque lecture est vérifiée par un outil (KataGo, libertés, statut des groupes).
@@ -15,10 +15,12 @@ Le coach les cite dans le chat ; un clic réaffiche la position exacte, même lo
 ![L'arbre des variantes et les références cliquables du chat](docs/variante.webp)
 
 Sous le chat : joueurs, coup courant, navigation, mode essai et **courbe d'avance** cliquable.
-Le panneau « Parties » liste les dernières parties OGS et les **moments clés** calculés par le serveur
-(pertes, points ignorés plusieurs tours de suite).
+En haut, trois onglets : la conversation de la partie, la **conversation générale** sur toutes les parties, et la
+liste des **parties**. KataGo analyse en fond toutes les parties 19×19, des plus récentes aux plus anciennes, et les
+nouvelles parties OGS arrivent seules. La liste donne aussi les **moments clés** de la partie affichée, calculés par
+le serveur (pertes, points ignorés plusieurs tours de suite).
 
-![Panneau des parties OGS et des moments clés](docs/parties.webp)
+![Onglet Parties : toutes les parties OGS, état de l'analyse KataGo et moments clés](docs/parties.webp)
 
 ## Lancer
 
