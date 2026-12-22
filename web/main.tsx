@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { BoundedGoban, type Marker } from '@sabaki/shudan';
 import '@sabaki/shudan/css/goban.css';
 import './style.css';
-import type { ChatItem, ClientMsg, CoachEngine, GameItem, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
+import type { ChatInfo, ChatItem, ClientMsg, CoachEngine, LibraryState, NavDir, ServerMsg, ViewState } from '../shared/protocol.js';
 import { author, ENGINE_NAME, mentions } from '../shared/route.js';
-import { findRefs } from '../shared/refs.js';
+import { findRefs, qualify, type RefHit } from '../shared/refs.js';
 import { fmtLoss, quality, QUALITY_NAMES } from '../shared/quality.js';
 import { fromGtp, signOf, type Color, type Sign, type Vertex } from '../shared/coords.js';
 import { currentNode, graph, neighbour, type Dir } from '../shared/graph.js';
@@ -34,13 +34,21 @@ function move(view: ViewState, dir: Dir) {
 }
 
 // ---------- rendu léger du texte de Claude ----------
-function renderText(t: string, known: (ref: string) => boolean) {
-  const esc = t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * labels : étiquettes de parties (« CoenLoss ») → id ; target : référence complète à envoyer au serveur pour une
+ * référence trouvée dans le texte, ou null si elle ne mène nulle part.
+ */
+function renderText(t: string, labels: Record<string, string>, target: (h: RefHit, id: string | undefined) => string | null) {
+  const esc = escHtml(t);
+  const escLabels = new Map(Object.entries(labels).map(([l, id]) => [escHtml(l), id]));
   let html = '', at = 0;
-  for (const h of findRefs(esc)) {
+  for (const h of findRefs(esc, escLabels.keys())) {
     const label = esc.slice(h.index, h.index + h.length);
-    html += esc.slice(at, h.index) + (known(h.ref)
-      ? `<button class="ref" data-ref="${h.ref}" title="Afficher cette position">${label}</button>`
+    const to = target(h, h.game ? escLabels.get(h.game) : undefined);
+    html += esc.slice(at, h.index) + (to
+      ? `<button class="ref" data-ref="${escHtml(to)}" title="Afficher cette position">${label}</button>`
       : label);
     at = h.index + h.length;
   }
@@ -51,6 +59,7 @@ function renderText(t: string, known: (ref: string) => boolean) {
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
 const refLabel = (ref: string) => (/^\d/.test(ref) ? `coup ${ref}` : ref);
+const gameLabel = (labels: Record<string, string>, id: string) => Object.keys(labels).find((l) => labels[l] === id) ?? id;
 
 // ---------- application ----------
 function App() {
@@ -60,16 +69,18 @@ function App() {
   const [busy, setBusy] = useState<CoachEngine | false>(false);   // coach en train de répondre
   const [addressee, setAddressee] = useState<CoachEngine>('claude'); // destinataire d'un message sans @
   const [statusMsg, setStatus] = useState<{ text: string; level?: string } | null>(null);
-  const [games, setGames] = useState<GameItem[] | null>(null);
+  const [library, setLibrary] = useState<LibraryState | null>(null);
+  const [chatInfo, setChatInfo] = useState<ChatInfo | null>(null);
   const [panel, setPanel] = useState(false);
 
   useEffect(() => {
     const l: Listener = (m) => {
       switch (m.type) {
         case 'view': setView(m.view); break;
-        case 'games': setGames(m.games); break;
+        case 'library': setLibrary(m.library); break;
+        case 'chat-info': setChatInfo(m.chat); break;
         case 'chat-history': setChat(m.items); break;
-        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text, ref: m.ref, to: m.to }]); break;
+        case 'chat-user': setChat((c) => [...c, { role: 'user', text: m.text, ref: m.ref, game: m.game, to: m.to }]); break;
         case 'chat-start': setChat((c) => [...c, { role: 'assistant', text: '', who: m.who }]); break;
         case 'chat-delta': setChat((c) => {
           const last = c[c.length - 1];
@@ -79,7 +90,7 @@ function App() {
         case 'chat-tool': setChat((c) => [...c, { role: 'tool', text: `${m.name} ${m.summary}`, who: m.who }]); break;
         case 'chat-end': setChat((c) => {
           const last = c[c.length - 1];
-          const out = m.ref && last?.role === 'assistant' ? [...c.slice(0, -1), { ...last, ref: m.ref }] : c;
+          const out = last?.role === 'assistant' ? [...c.slice(0, -1), { ...last, ref: m.ref, game: m.game, links: m.links }] : c;
           return m.error ? [...out, { role: 'tool', text: `⚠ ${m.error}`, who: m.who }] : out;
         }); break;
         case 'busy': setBusy(m.busy ? m.who ?? 'claude' : false); break;
@@ -111,7 +122,9 @@ function App() {
     return () => window.removeEventListener('keydown', h);
   }, [view]);
 
-  const openPanel = () => { setPanel(!panel); if (!games) send({ type: 'list-games' }); };
+  const openPanel = () => { setPanel(!panel); if (!library) send({ type: 'list-games' }); };
+  const general = !!chatInfo?.general;
+  const labels = useMemo(() => Object.fromEntries((library?.games ?? []).map((g) => [g.label, g.id])), [library]);
 
   return (
     <div class={'app' + (view ? '' : ' no-tree')}>
@@ -119,12 +132,16 @@ function App() {
         <header>
           <b>gogoai</b>
           <span class={'dot ' + (up ? 'on' : 'off')} title={up ? 'connecté' : 'déconnecté'} />
+          {chatInfo && <span class={'chat-name' + (general ? ' general' : '')} title={general ? 'Conversation générale, sur toutes tes parties' : 'Conversation de la partie ' + chatInfo.label}>💬 {chatInfo.label}</span>}
           <span class="grow" />
           <button onClick={openPanel}>{panel ? 'Fermer' : 'Parties'}</button>
-          <button title="Nouvelle conversation pour cette partie" onClick={() => confirm('Effacer la conversation de cette partie ?') && send({ type: 'new-chat' })}>Nouveau chat</button>
+          {general
+            ? view && <button title="Revenir à la conversation de la partie affichée" onClick={() => send({ type: 'game-chat' })}>Partie</button>
+            : <button title="Conversation générale : sur l'ensemble de tes parties, liée à aucune" onClick={() => send({ type: 'general-chat' })}>Général</button>}
+          <button title="Effacer cette conversation et repartir de zéro" onClick={() => confirm(general ? 'Effacer la conversation générale ?' : 'Effacer la conversation de cette partie ?') && send({ type: 'new-chat' })}>Nouveau chat</button>
         </header>
-        {panel && <GamesPanel games={games} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setPanel(false); }} onRefresh={() => { setGames(null); send({ type: 'list-games' }); }} />}
-        <Chat items={chat} busy={busy} view={view} />
+        {panel && <GamesPanel library={library} view={view} onOpen={(id) => { send({ type: 'open-game', id }); setPanel(false); }} />}
+        <Chat items={chat} busy={busy} view={view} labels={labels} />
         {statusMsg && <div class={'status ' + (statusMsg.level ?? '')} onClick={() => setStatus(null)}>{statusMsg.text}</div>}
         <Composer busy={busy} hasGame={!!view} addressee={addressee} />
         {view && <Controls view={view} />}
@@ -141,8 +158,12 @@ function Empty({ onOpen }: { onOpen: () => void }) {
   return <div class="empty"><p>Aucune partie ouverte.</p><button onClick={onOpen}>Choisir une partie OGS</button><p class="hint">ou demande au coach : « ouvre ma dernière partie »</p></div>;
 }
 
-function GamesPanel({ games, view, onOpen, onRefresh }: { games: GameItem[] | null; view: ViewState | null; onOpen: (id: string) => void; onRefresh: () => void }) {
+const ANALYSIS_MARK = { done: '✓', running: '', queued: '·', skipped: '–' };
+const ANALYSIS_TITLE = { done: 'analysée par KataGo', running: 'analyse en cours', queued: 'en attente d\'analyse', skipped: 'pas analysée (autre taille, trop courte ou illisible)' };
+
+function GamesPanel({ library, view, onOpen }: { library: LibraryState | null; view: ViewState | null; onOpen: (id: string) => void }) {
   const [id, setId] = useState('');
+  const running = library?.games.find((g) => g.id === library.running);
   return (
     <div class="games">
       {view && view.moments.length > 0 && (
@@ -155,18 +176,29 @@ function GamesPanel({ games, view, onOpen, onRefresh }: { games: GameItem[] | nu
           ))}
         </div>
       )}
-      <div class="title">Parties OGS <button class="link" onClick={onRefresh}>↻</button></div>
-      {!games && <div class="hint">chargement…</div>}
+      <div class="title">
+        Parties OGS
+        <button class="link" title="Relever tout de suite les nouvelles parties OGS (sinon toutes les 10 min)" disabled={library?.syncing} onClick={() => send({ type: 'library-sync' })}>↻</button>
+      </div>
+      {library && (
+        <div class="lib-status">
+          <span>KataGo : {library.done}/{library.total} analysées{running && !library.paused ? ` · ${running.label} ${Math.round(running.progress * 100)} %` : ''}</span>
+          <button class="link" onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? 'Reprendre' : 'Pause'}</button>
+          {library.syncing && <span class="hint">relevé OGS…</span>}
+        </div>
+      )}
+      {!library?.games.length && <div class="hint">{library?.syncing || !library ? 'chargement…' : 'aucune partie'}</div>}
       <div class="list">
-        {games?.map((g) => {
+        {library?.games.map((g) => {
           const opp = g.userColor === 'B' ? g.white : g.black;
           return (
-            <button class={'game' + (view?.game.id === g.id ? ' current' : '')} onClick={() => onOpen(g.id)}>
+            <button class={'game' + (view?.game.id === g.id ? ' current' : '')} onClick={() => onOpen(g.id)} title={g.label}>
               <span class={'res ' + (g.userWon ? 'won' : g.userWon === false ? 'lost' : '')}>{g.userWon ? 'G' : g.userWon === false ? 'P' : '·'}</span>
               <span class="opp">{opp}</span>
               <span class="col">{g.userColor === 'B' ? '●' : g.userColor === 'W' ? '○' : ''}</span>
-              <span class="r">{g.result}</span>
-              <span class="d">{g.ended.slice(5, 10).split('-').reverse().join('/')}</span>
+              <span class="r">{g.size !== 19 ? `${g.size}×${g.size} ` : ''}{g.result}</span>
+              <span class="d">{g.ended.slice(2, 10).split('-').reverse().join('/')}</span>
+              <span class={'an ' + g.analysis} title={ANALYSIS_TITLE[g.analysis]}>{g.analysis === 'running' ? `${Math.round(g.progress * 100)}%` : ANALYSIS_MARK[g.analysis]}</span>
             </button>
           );
         })}
@@ -179,9 +211,16 @@ function GamesPanel({ games, view, onOpen, onRefresh }: { games: GameItem[] | nu
   );
 }
 
-function Chat({ items, busy, view }: { items: ChatItem[]; busy: CoachEngine | false; view: ViewState | null }) {
+function Chat({ items, busy, view, labels }: { items: ChatItem[]; busy: CoachEngine | false; view: ViewState | null; labels: Record<string, string> }) {
   const ids = new Set(view?.tree.map((r) => r.id));
   const known = (ref: string) => !!view && (/^\d/.test(ref) ? +ref <= view.game.total : ids.has(ref.split('.')[0]));
+  /** Référence à envoyer : une autre partie est qualifiée par son id ; dans la partie affichée, seulement si elle existe. */
+  const target = (ref: string, game: string | undefined) =>
+    game && game !== view?.game.id ? qualify(ref, game) : known(ref) ? ref : null;
+  const render = (it: ChatItem) => {
+    const all = it.links ? { ...labels, ...it.links } : labels;
+    return renderText(it.text, all, (h, id) => target(h.ref, h.game ? id : it.game));
+  };
   const onClick = (e: MouseEvent) => {
     const ref = (e.target as HTMLElement).closest<HTMLElement>('[data-ref]')?.dataset.ref;
     if (ref) send({ type: 'show', ref });
@@ -197,18 +236,20 @@ function Chat({ items, busy, view }: { items: ChatItem[]; busy: CoachEngine | fa
       {items.length === 0 && <div class="hint center">Pose une question au coach. Exemple : « fais-moi la revue de cette partie ».</div>}
       {items.map((it, i) => {
         if (it.role === 'tool') return <div class={'msg tool ' + author(it)}>{it.text}</div>;
-        const at = it.ref && known(it.ref) && <button class="at" data-ref={it.ref} title="Revenir à la position de ce message">↪ {refLabel(it.ref)}</button>;
+        const to = it.ref && target(it.ref, it.game);
+        const away = it.game && it.game !== view?.game.id;
+        const at = to && <button class="at" data-ref={to} title="Revenir à la position de ce message">↪ {away ? `${gameLabel(labels, it.game!)} ` : ''}{refLabel(it.ref!)}</button>;
         if (it.role === 'user') return (
           <div class="msg user">
             {it.to && <span class="to">→ {it.to.map((e) => ENGINE_NAME[e]).join(' et ')}</span>}
-            {renderText(it.text, known)}{at}
+            {render(it)}{at}
           </div>
         );
         const who = author(it);
         return (
           <div class={'msg assistant ' + who}>
             {newSpeaker(items, i) && <span class={'who ' + who}>{ENGINE_NAME[who]}</span>}
-            {renderText(it.text, known)}{at}
+            {render(it)}{at}
           </div>
         );
       })}

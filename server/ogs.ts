@@ -26,23 +26,54 @@ export class Ogs {
     while (url && out.length < n) {
       const data: any = await (await this.get(url)).json();
       for (const g of data.results ?? []) {
-        if (!g.ended || g.annulled) continue;
-        const outcome = String(g.outcome ?? '');
-        if (/cancel/i.test(outcome)) continue;
-        const b = g.players?.black?.username ?? '?', w = g.players?.white?.username ?? '?';
-        const userColor = b.toLowerCase() === this.username.toLowerCase() ? 'B' : w.toLowerCase() === this.username.toLowerCase() ? 'W' : null;
-        const winner = g.black_lost && !g.white_lost ? 'W' : g.white_lost && !g.black_lost ? 'B' : null;
-        out.push({
-          id: String(g.id), black: b, white: w,
-          result: `${winner ? winner + '+' : ''}${shortOutcome(outcome)}`,
-          moves: null, ended: g.ended, size: g.width, ranked: !!g.ranked, userColor,
-          userWon: winner && userColor ? winner === userColor : null,
-        });
+        const it = this.item(g);
+        if (it) out.push(it);
         if (out.length >= n) break;
       }
       url = data.next;
     }
     return out;
+  }
+
+  /**
+   * Parties terminées de l'utilisateur, de la plus récente à la plus ancienne, page par page ;
+   * s'arrête à la première page qui ne contient que des parties déjà connues (relevé incrémental).
+   */
+  async listSince(known: Set<string>, opts: { size?: number; pause?: number } = {}): Promise<GameListItem[]> {
+    const out: GameListItem[] = [];
+    const filter = opts.size ? `&width=${opts.size}&height=${opts.size}` : '';
+    let url: string | null = `${API}/players/${this.playerId}/games/?ordering=-ended&page_size=100&ended__isnull=false${filter}`;
+    while (url) {
+      const data: any = await (await this.get(url)).json();
+      let fresh = 0;
+      for (const g of data.results ?? []) {
+        if (known.has(String(g.id))) continue;
+        fresh++;
+        const it = this.item(g);
+        if (it) out.push(it);
+      }
+      if (!fresh && known.size) break;
+      url = data.next;
+      if (url && opts.pause) await new Promise((r) => setTimeout(r, opts.pause));
+    }
+    return out;
+  }
+
+  /** Une partie de l'API OGS, ou null si elle n'est pas terminée, annulée, ou sans résultat. */
+  private item(g: any): GameListItem | null {
+    if (!g.ended || g.annulled) return null;
+    const outcome = String(g.outcome ?? '');
+    if (/cancel/i.test(outcome)) return null;
+    const b = g.players?.black?.username ?? '?', w = g.players?.white?.username ?? '?';
+    const me = this.username.toLowerCase();
+    const userColor = b.toLowerCase() === me ? 'B' : w.toLowerCase() === me ? 'W' : null;
+    const winner = g.black_lost && !g.white_lost ? 'W' : g.white_lost && !g.black_lost ? 'B' : null;
+    return {
+      id: String(g.id), black: b, white: w,
+      result: `${winner ? winner + '+' : ''}${shortOutcome(outcome)}`,
+      moves: null, ended: g.ended, size: g.width, ranked: !!g.ranked, userColor,
+      userWon: winner && userColor ? winner === userColor : null,
+    };
   }
 
   async sgf(id: string): Promise<string> {

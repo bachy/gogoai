@@ -38,6 +38,8 @@ const CHUNK = 8; // tours par requête d'arrière-plan (≈ numAnalysisThreads)
 export class AnalysisStore {
   private running = new Map<string, Promise<GameAnalysis>>();
   private live = new Map<string, GameAnalysis>();
+  private subs = new Map<string, Set<(a: GameAnalysis) => void>>();
+  private shared = new Set<string>();   // analyses en cours attendues par plusieurs appelants
 
   constructor(private dir: string, private kata: KataGo, private modelName: string) {
     mkdirSync(dir, { recursive: true });
@@ -52,28 +54,42 @@ export class AnalysisStore {
 
   private file(key: string) { return join(this.dir, key + '.json'); }
 
-  /** Analyse en cours ou terminée (éventuellement partielle) — sans rien lancer. */
-  peek(g: Game, visits: number): GameAnalysis | null {
+  /**
+   * Analyse en cours ou terminée (éventuellement partielle) — sans rien lancer.
+   * keep=false : lue sur disque sans la garder en mémoire (bilans sur des centaines de parties).
+   */
+  peek(g: Game, visits: number, keep = true): GameAnalysis | null {
     const key = this.keyFor(g, visits);
     if (this.live.has(key)) return this.live.get(key)!;
     if (existsSync(this.file(key))) {
       const a = JSON.parse(readFileSync(this.file(key), 'utf8')) as GameAnalysis;
-      this.live.set(key, a);
+      if (keep) this.live.set(key, a);
       return a;
     }
     return null;
   }
+
+  isRunning(g: Game, visits: number): boolean { return this.running.has(this.keyFor(g, visits)); }
 
   progress(a: GameAnalysis | null): number {
     if (!a) return 0;
     return a.turns.filter(Boolean).length / a.turns.length;
   }
 
-  /** Lance (ou reprend) l'analyse complète ; onProgress à chaque tour reçu. */
-  ensure(g: Game, visits: number, onProgress?: (a: GameAnalysis) => void): Promise<GameAnalysis> {
+  /**
+   * Lance (ou reprend) l'analyse complète ; onProgress à chaque tour reçu.
+   * yieldIf : consulté entre deux paquets de tours ; vrai = s'arrêter là (analyse partielle sauvée, reprenable).
+   * Seul celui qui lance l'analyse le fournit : les appels suivants reçoivent la même promesse, qui peut donc
+   * se résoudre sur une analyse partielle (vérifier progress). Chaque appelant reçoit ses onProgress.
+   * Une analyse de fond (yieldIf) n'est plus gardée en mémoire une fois finie, sauf si quelqu'un d'autre l'attend.
+   */
+  ensure(g: Game, visits: number, onProgress?: (a: GameAnalysis) => void, yieldIf?: () => boolean): Promise<GameAnalysis> {
     const key = this.keyFor(g, visits);
+    const subs = this.subs.get(key) ?? new Set();
+    this.subs.set(key, subs);
+    if (onProgress) subs.add(onProgress);
     const cur = this.running.get(key);
-    if (cur) return cur;
+    if (cur) { this.shared.add(key); return cur; }
     const a: GameAnalysis = this.peek(g, visits) ?? { key, visits, turns: Array(g.moves.length + 1).fill(null) };
     this.live.set(key, a);
     let lastSave = Date.now();
@@ -81,14 +97,14 @@ export class AnalysisStore {
     const loop = async () => {
       for (;;) {
         const missing = a.turns.map((t, i) => (t ? -1 : i)).filter((i) => i >= 0);
-        if (!missing.length) break;
+        if (!missing.length || yieldIf?.()) break;
         await this.kata.foregroundIdle();
         const chunk = missing.slice(0, CHUNK);
         try {
           await this.kata.run(buildQuery(g, { maxVisits: visits, analyzeTurns: chunk }), (r) => {
             a.turns[r.turnNumber] = summarize(r);
             if (Date.now() - lastSave > 5000) { this.save(a); lastSave = Date.now(); }
-            onProgress?.(a);
+            for (const f of subs) f(a);
           }, { background: true });
           errors = 0;
         } catch (e) {
@@ -101,7 +117,11 @@ export class AnalysisStore {
       this.save(a);
       return a;
     };
-    const p = loop().finally(() => this.running.delete(key));
+    const p = loop().finally(() => {
+      this.running.delete(key); this.subs.delete(key);
+      if (yieldIf && !this.shared.has(key)) this.live.delete(key);
+      this.shared.delete(key);
+    });
     this.running.set(key, p);
     return p;
   }

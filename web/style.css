@@ -55,12 +55,19 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .games { border-bottom: 1px solid var(--line); padding: .5rem .8rem; max-height: 45%; overflow: auto; display: flex; flex-direction: column; gap: .3rem; flex: none; }
 .games .title { font-weight: 600; font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-top: .3rem; }
 .games .list { display: flex; flex-direction: column; }
-.game { display: grid; grid-template-columns: 1.4rem 1fr 1.2rem 6.5rem 3.2rem; gap: .3rem; text-align: left; border: none; border-radius: 4px; background: none; padding: .25rem .3rem; }
+.game { display: grid; grid-template-columns: 1.4rem 1fr 1.2rem 6.5rem 4.2rem 2.4rem; gap: .3rem; text-align: left; border: none; border-radius: 4px; background: none; padding: .25rem .3rem; }
 .game:hover { background: var(--user); }
 .game.current { background: var(--user); font-weight: 600; }
 .game .res.won { color: var(--good); font-weight: 700; } .game .res.lost { color: var(--bad); font-weight: 700; }
 .game .r, .game .d { color: var(--muted); font-size: .85rem; }
 .game .r { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game .opp { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.left header button { white-space: nowrap; }
+.game .an { font-size: .8rem; text-align: right; color: var(--muted); }
+.game .an.done { color: var(--good); } .game .an.running { color: var(--ink); font-weight: 600; }
+.lib-status { display: flex; align-items: center; gap: .6rem; font-size: .85rem; color: var(--muted); }
+.left header .chat-name { font-size: .85rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.left header .chat-name.general { color: var(--ink); font-weight: 600; }
 .moments { display: flex; flex-wrap: wrap; gap: .3rem; }
 .moments .title { width: 100%; }
 .moment { font-size: .85rem; padding: .2rem .5rem; }

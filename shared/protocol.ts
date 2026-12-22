@@ -48,16 +48,35 @@ export interface RevView {
 export interface GameItem {
   id: string; black: string; white: string; result: string; ended: string;
   userColor: Color | null; userWon: boolean | null;
+  label: string;                 // étiquette dans le chat : l'adversaire, plus la date s'il revient
+  size: number;
+  /** Analyse de fond : faite, en cours, à faire, hors champ (taille, trop courte, illisible). */
+  analysis: 'done' | 'running' | 'queued' | 'skipped';
+  progress: number;              // 0..1
 }
+
+/** Bibliothèque des parties de l'utilisateur et analyse de fond. */
+export interface LibraryState {
+  games: GameItem[];
+  done: number; total: number;   // parties analysées / à analyser (19×19, assez longues)
+  running: string | null;        // id de la partie en cours d'analyse
+  paused: boolean;
+  syncing: boolean;              // relevé OGS en cours
+  lastSync: string | null;       // date ISO du dernier relevé réussi
+}
+
+/** Conversation affichée : celle d'une partie, ou la conversation générale. */
+export interface ChatInfo { key: string; general: boolean; label: string }
 
 export type ServerMsg =
   | { type: 'view'; view: ViewState | null }
-  | { type: 'games'; games: GameItem[] }
+  | { type: 'library'; library: LibraryState }
+  | { type: 'chat-info'; chat: ChatInfo }
   | { type: 'chat-start'; role: 'assistant'; who: CoachEngine }
   | { type: 'chat-delta'; text: string }
   | { type: 'chat-tool'; name: string; summary: string; who?: CoachEngine }
-  | { type: 'chat-end'; error?: string; cost?: number; ref?: string; who: CoachEngine }
-  | { type: 'chat-user'; text: string; ref?: string; to: CoachEngine[] }
+  | { type: 'chat-end'; error?: string; cost?: number; ref?: string; game?: string; links?: Record<string, string>; who: CoachEngine }
+  | { type: 'chat-user'; text: string; ref?: string; game?: string; to: CoachEngine[] }
   | { type: 'chat-history'; items: ChatItem[] }
   | { type: 'status'; text: string; level?: 'info' | 'warn' | 'error' }
   | { type: 'busy'; busy: boolean; who?: CoachEngine }
@@ -66,11 +85,16 @@ export type ServerMsg =
 export type CoachEngine = 'claude' | 'vibe';
 
 /**
- * ref : position affichée au moment du message (« 95 » ou « V2.3 »).
+ * ref : position affichée au moment du message (« 95 » ou « V2.3 »), dans la partie `game`.
+ * Les références sans étiquette du texte visent aussi `game` (absent : la partie affichée).
+ * links : étiquettes de parties citées dans le texte → id, figées à la fin du message.
  * who : coach auteur d'une réponse ou d'un outil ; to : destinataires d'un message de l'utilisateur.
  * Absents (historique d'avant les deux coaches) : Claude.
  */
-export type ChatItem = { role: 'user' | 'assistant' | 'tool'; text: string; ref?: string; who?: CoachEngine; to?: CoachEngine[] };
+export type ChatItem = {
+  role: 'user' | 'assistant' | 'tool'; text: string; ref?: string; game?: string; links?: Record<string, string>;
+  who?: CoachEngine; to?: CoachEngine[];
+};
 
 export type NavDir = 'start' | 'end';
 
@@ -79,7 +103,7 @@ export type ClientMsg =
   | { type: 'list-games' }
   | { type: 'open-game'; id: string }
   | { type: 'goto'; n: number }
-  | { type: 'show'; ref: string }
+  | { type: 'show'; ref: string }            // « 37 », « V2.3 », ou « <id>:<ref> » pour une autre partie
   | { type: 'nav'; dir: NavDir }
   | { type: 'rename-rev'; id: string; title: string }
   | { type: 'delete-rev'; id: string }
@@ -91,4 +115,8 @@ export type ClientMsg =
   | { type: 'clear-marks' }
   | { type: 'chat'; text: string }
   | { type: 'stop' }
-  | { type: 'new-chat' };
+  | { type: 'new-chat' }
+  | { type: 'general-chat' }                  // ouvre la conversation générale
+  | { type: 'game-chat' }                     // revient à la conversation de la partie affichée
+  | { type: 'library-pause'; paused: boolean }
+  | { type: 'library-sync' };                 // relève tout de suite les nouvelles parties OGS

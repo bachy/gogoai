@@ -6,7 +6,7 @@ import Board from '@sabaki/go-board';
 import { fromGtp, toGtp, fromSgf, dist, fmtLead } from '../shared/coords.js';
 import { parseSgf, play, boardsFor, toPlayAfter } from '../server/game.js';
 import { Session } from '../server/session.js';
-import { findRefs } from '../shared/refs.js';
+import { findRefs, qualify, splitRef } from '../shared/refs.js';
 import { buildQuery } from '../server/katago.js';
 
 const fixture = (id: string) => parseSgf(readFileSync(`test/fixtures/${id}.sgf`, 'utf8'), id, 'bhbh');
@@ -211,5 +211,23 @@ describe('références dans le chat', () => {
     expect(refs('au coup 95, Noir R2')).toEqual(['95']);
     expect(refs('V2.')).toEqual(['V2']);
     expect(refs('AV2 Vrai')).toEqual([]);
+  });
+
+  it('étiquette de partie devant la référence', () => {
+    const labels = ['CoenLoss', 'cirovac 20/12/26', 'cirovac 20/12/26 (2)'];
+    const hits = findRefs('Contre CoenLoss coup 37, puis cirovac 20/12/26 (2) V4.1 et coup 12. XCoenLoss coup 3', labels);
+    expect(hits.map((h) => [h.game, h.ref])).toEqual([
+      ['CoenLoss', '37'], ['cirovac 20/12/26 (2)', 'V4.1'], [undefined, '12'], [undefined, '3'],
+    ]);
+    const t = 'Contre CoenLoss coup 37';
+    expect(t.slice(hits[0].index, hits[0].index + hits[0].length)).toBe('CoenLoss coup 37');
+    expect(findRefs('Contre CoenLoss coup 37').map((h) => h.game)).toEqual([undefined]);   // étiquette inconnue
+  });
+
+  it('référence qualifiée par l\'id de la partie', () => {
+    expect(qualify('V4.1', '93526206')).toBe('93526206:V4.1');
+    expect(qualify('37')).toBe('37');
+    expect(splitRef('93526206:V4.1')).toEqual({ game: '93526206', ref: 'V4.1' });
+    expect(splitRef('V4.1')).toEqual({ game: null, ref: 'V4.1' });
   });
 });

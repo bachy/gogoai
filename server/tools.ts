@@ -7,7 +7,9 @@ import { buildQuery, type KataGo, type KResponse } from './katago.js';
 import type { AnalysisStore, GameAnalysis } from './analysis.js';
 import { fmtMoment, keyMoments, moveStats, summarizePlayer } from './stats.js';
 import type { Ogs, GameListItem } from './ogs.js';
-import type { Session } from './session.js';
+import { Session } from './session.js';
+import type { Library } from './library.js';
+import { type PlayerMemory, SECTIONS, type Section } from './memory.js';
 import type { Rev } from './tree.js';
 import { GroupDemo, type Demo, type Line } from './demo.js';
 import type { Config } from './config.js';
@@ -31,7 +33,34 @@ export class Coach {
     private store: AnalysisStore,
     private ogs: Ogs,
     private josekiDb: JosekiExplorer,
+    private library: Library | null = null,
+    private memory: PlayerMemory | null = null,
   ) {}
+
+  /** Coach lié à une partie qui n'est pas affichée (outils en lecture, paramètre `partie`), gardé quelques minutes. */
+  private headless = new Map<string, { coach: Coach; at: number }>();
+
+  private async offscreen(partie: string, coup?: number): Promise<Coach> {
+    const id = this.library ? this.library.resolve(partie) : partie.trim();
+    const now = Date.now();
+    for (const [k, v] of this.headless) if (now - v.at > 10 * 60_000) this.headless.delete(k);
+    let h = this.headless.get(id);
+    if (!h) {
+      const g = parseSgf(await this.ogs.sgf(id), id, this.cfg.ogsUser);
+      const s = new Session();   // sans dossier d'arbre : rien n'est enregistré
+      s.open(g);
+      const a = this.store.peek(g, this.cfg.katago.fullVisits, false);
+      if (a) { s.analysis = a; s.analysisProgress = this.store.progress(a); }
+      h = { coach: new Coach(this.cfg, s, this.kata, this.store, this.ogs, this.josekiDb, this.library, this.memory), at: now };
+      this.headless.set(id, h);
+    }
+    h.at = now;
+    h.coach.s.goTo(coup ?? h.coach.s.total);
+    return h.coach;
+  }
+
+  /** Étiquette de la partie pour le chat (« CoenLoss », « CoenLoss 20/12/26 »), ou son id. */
+  labelOf(id: string): string { return this.library?.label(id) ?? id; }
 
   // ---------- helpers ----------
 
@@ -91,15 +120,19 @@ export class Coach {
       update(a);
       if (Date.now() - last > 1000) { last = Date.now(); this.s.changed(); }
     }).then((a) => {
+      // analyse de fond d'une autre partie qui a cédé la place : reprendre pour celle-ci
+      if (this.store.progress(a) < 1) { if (this.s.game === g) this.startBackgroundAnalysis(); return; }
       update(a);
       this.s.changed();
+      this.library?.noteAnalysed(g);
       if (this.s.game === g) this.s.emit('analysed', cached);
     })
       .catch((e) => this.s.emit('status', `analyse : ${e.message}`));
     this.s.changed();
   }
 
-  async openGame(id: string): Promise<Game> {
+  async openGame(idOrLabel: string): Promise<Game> {
+    const id = this.library ? this.library.resolve(idOrLabel) : idOrLabel;
     const text = await this.ogs.sgf(id);
     const g = parseSgf(text, id, this.cfg.ogsUser);
     this.s.open(g);
@@ -116,23 +149,33 @@ export class Coach {
 
   tools(): ToolDef[] {
     const P = z.string().describe('point en notation goban, ex. K10 (lettres sans I, ligne 1 en bas)');
-    return [
+    const list: ToolDef[] = [
       {
         name: 'liste_parties',
-        description: 'Liste les dernières parties OGS de l\'utilisateur (une ligne par partie).',
-        shape: { n: z.number().int().min(1).max(50).optional().describe('nombre de parties (défaut 10)') },
-        run: async ({ n }) => {
-          const games = await this.listGames(n ?? 10);
-          return games.map((g) => `${g.id} ${g.userColor === 'B' ? g.white : g.black} ${g.userColor ? colorName(g.userColor) : ''} ${g.userWon === null ? '' : g.userWon ? 'gagné' : 'perdu'} ${g.result} · ${g.ended.slice(0, 10)}`).join('\n') || 'aucune partie';
+        description: 'Liste les parties OGS de l\'utilisateur, de la plus récente à la plus ancienne : étiquette (à écrire devant une référence, « CoenLoss coup 37 »), id, couleur, résultat, date, état de l\'analyse de fond.',
+        shape: {
+          n: z.number().int().min(1).max(200).optional().describe('nombre de parties (défaut 10)'),
+          analysees: z.boolean().optional().describe('seulement celles que KataGo a déjà analysées'),
+        },
+        run: async ({ n, analysees }) => {
+          const lib = this.library;
+          if (!lib) {
+            const games = await this.listGames(n ?? 10);
+            return games.map((g) => `${g.id} ${g.userColor === 'B' ? g.white : g.black} ${g.userColor ? colorName(g.userColor) : ''} ${g.userWon === null ? '' : g.userWon ? 'gagné' : 'perdu'} ${g.result} · ${g.ended.slice(0, 10)}`).join('\n') || 'aucune partie';
+          }
+          const all = lib.list().filter((g) => !analysees || lib.isDone(g.id));
+          const st = lib.state();
+          const head = `${all.length} parties${analysees ? ' analysées' : ''} · analyse de fond ${st.done}/${st.total}${st.paused ? ' (en pause)' : ''}`;
+          return [head, ...all.slice(0, n ?? 10).map((g) => lib.describe(g))].join('\n');
         },
       },
       {
         name: 'ouvrir_partie',
-        description: 'Ouvre une partie OGS (par id) sur le goban et lance son analyse KataGo en tâche de fond.',
-        shape: { id: z.string().describe('id OGS de la partie') },
+        description: 'Ouvre une partie OGS sur le goban de bhbh (son affichage change) et lance son analyse KataGo si elle n\'est pas faite. Pour seulement lire une autre partie, préférer le paramètre `partie` des outils de lecture.',
+        shape: { id: z.string().describe('id OGS ou étiquette de la partie') },
         run: async ({ id }) => {
-          const g = await this.openGame(String(id));
-          return `ouverte · ${g.black} (N) vs ${g.white} (B) · ${g.userColor ? `${this.cfg.ogsUser}=${colorName(g.userColor)}` : 'utilisateur absent'} · ${g.moves.length} coups · ${g.result} · komi ${g.komi} · analyse ${Math.round(this.s.analysisProgress * 100)}%`;
+          const g = await this.openGame(this.library ? this.library.resolve(String(id)) : String(id));
+          return `ouverte · ${this.labelOf(g.id)} · ${g.black} (N) vs ${g.white} (B) · ${g.userColor ? `${this.cfg.ogsUser}=${colorName(g.userColor)}` : 'utilisateur absent'} · ${g.moves.length} coups · ${g.result} · komi ${g.komi} · analyse ${Math.round(this.s.analysisProgress * 100)}%`;
         },
       },
       {
@@ -368,9 +411,48 @@ export class Coach {
       },
       {
         name: 'stats_joueur',
-        description: 'Bilan de l\'utilisateur sur ses parties déjà analysées (perte moyenne par phase, suivis, punitions ratées, points ignorés). analyser_manquantes=true lance l\'analyse de fond des n dernières parties (lent : plusieurs minutes par partie).',
-        shape: { n: z.number().int().min(1).max(30).optional(), analyser_manquantes: z.boolean().optional() },
-        run: async ({ n, analyser_manquantes }) => this.playerStats(n ?? 10, !!analyser_manquantes),
+        description: 'Bilan de l\'utilisateur sur ses n dernières parties analysées (perte moyenne par phase, suivis, punitions ratées, points ignorés). Toutes les parties 19×19 sont analysées en fond, des plus récentes aux plus anciennes.',
+        shape: { n: z.number().int().min(1).max(600).optional().describe('nombre de parties analysées (défaut 10)') },
+        run: async ({ n }) => this.playerStats(n ?? 10),
+      },
+      {
+        name: 'moments_parties',
+        description: 'Plus grosses pertes de l\'utilisateur sur ses n dernières parties analysées, partie par partie (étiquette, coup, perte, meilleur coup), sans rien afficher. Pour repérer un motif qui revient d\'une partie à l\'autre ; vérifier ensuite chaque cas avec les outils de lecture et leur paramètre `partie`.',
+        shape: {
+          n: z.number().int().min(1).max(100).optional().describe('nombre de parties (défaut 10)'),
+          par_partie: z.number().int().min(1).max(8).optional().describe('moments par partie (défaut 3)'),
+          perte_min: z.number().min(0).optional().describe('perte minimale en points (défaut 3)'),
+          coups: z.string().optional().describe('plage de coups, ex. « 30-60 » (défaut : toute la partie)'),
+        },
+        run: async ({ n, par_partie, perte_min, coups }) => this.momentsAcross(n ?? 10, par_partie ?? 3, perte_min ?? 3, coups),
+      },
+      {
+        name: 'memoire_joueur',
+        description: 'Relit la mémoire du joueur : ce que les coaches ont noté sur son jeu dans toutes les conversations (faiblesses, progrès, travail fait). Elle est déjà jointe à tes consignes en début de conversation ; à relire après l\'avoir modifiée.',
+        shape: {},
+        run: async () => this.memory?.read().trim() || 'mémoire vide',
+      },
+      {
+        name: 'noter',
+        description: 'Ajoute une ligne à la mémoire du joueur, partagée par toutes les conversations. Seulement un constat établi (vérifié sur plusieurs parties ou confirmé par bhbh), avec ses exemples en références complètes (« CoenLoss coup 37 »). Une ligne courte par constat.',
+        shape: {
+          section: z.enum(Object.keys(SECTIONS) as [Section, ...Section[]]).describe('faiblesse, progres, travail (ce qu\'on a travaillé ensemble) ou autre'),
+          texte: z.string().min(5).max(400),
+        },
+        run: async ({ section, texte }) => {
+          if (!this.memory) return 'mémoire indisponible';
+          return `noté dans « ${SECTIONS[section as Section]} » : ${this.memory.note(section, texte)}`;
+        },
+      },
+      {
+        name: 'oublier',
+        description: 'Retire de la mémoire du joueur les lignes qui contiennent un fragment de texte (constat dépassé ou faux, sur demande de bhbh ou après vérification).',
+        shape: { fragment: z.string().min(4) },
+        run: async ({ fragment }) => {
+          if (!this.memory) return 'mémoire indisponible';
+          const gone = this.memory.forget(fragment);
+          return gone.length ? `retiré :\n${gone.join('\n')}` : 'aucune ligne ne contient ce fragment';
+        },
       },
       {
         name: 'etat_utilisateur',
@@ -386,6 +468,7 @@ export class Coach {
         },
       },
     ];
+    return this.withOffscreen(list);
   }
 
   // ---------- joseki, échelle, forme ----------
@@ -596,31 +679,86 @@ export class Coach {
     return rows.join('\n');
   }
 
-  async playerStats(n: number, analyzeMissing: boolean): Promise<string> {
-    const list = this.gameList.length >= n ? this.gameList.slice(0, n) : await this.listGames(n);
+  /** Outils de lecture utilisables sur une autre partie sans toucher au goban de bhbh (paramètres partie, coup). */
+  private static OFFSCREEN = new Set(['moments_cles', 'position_texte', 'analyser', 'evaluer_coup', 'valeur_sente', 'statut_groupe', 'libertes', 'joseki', 'echelle', 'forme']);
+
+  private withOffscreen(list: ToolDef[]): ToolDef[] {
+    return list.map((t) => {
+      if (!Coach.OFFSCREEN.has(t.name)) return t;
+      const positional = t.name !== 'moments_cles';
+      return {
+        ...t,
+        description: t.description + ` Avec \`partie\` (étiquette ou id)${positional ? ' et `coup`' : ''} : lit cette partie${positional ? ' après ce coup' : ''} sans changer le goban de bhbh.`,
+        shape: {
+          ...t.shape,
+          partie: z.string().optional().describe('étiquette ou id d\'une partie à lire sans l\'afficher'),
+          ...(positional ? { coup: z.number().int().min(0).optional().describe('avec partie : position après ce coup (défaut : fin de partie)') } : {}),
+        },
+        run: async ({ partie, coup, ...args }: any) => {
+          if (!partie) return t.run(args);
+          const c = await this.offscreen(String(partie), positional ? coup : undefined);
+          const res = await c.tools().find((x) => x.name === t.name)!.run(args);
+          return `[${this.labelOf(c.g().id)}${positional ? ` coup ${c.s.n}` : ''}, non affiché] ${res}`;
+        },
+      };
+    });
+  }
+
+  /** Parties de l'utilisateur déjà analysées, les plus récentes d'abord (analyses lues sans cache). */
+  private async *analysedGames(n: number): AsyncGenerator<{ game: Game; analysis: GameAnalysis }> {
     const visits = this.cfg.katago.fullVisits;
-    const items: { game: Game; analysis: GameAnalysis }[] = [];
-    const missing: string[] = [];
-    for (const it of list) {
+    const ids = this.library
+      ? this.library.list().filter((g) => this.library!.isDone(g.id)).map((g) => g.id)
+      : (await this.listGames(Math.min(n, 50))).map((g) => g.id);
+    let k = 0;
+    for (const id of ids) {
+      if (k >= n) return;
       try {
-        const game = parseSgf(await this.ogs.sgf(it.id), it.id, this.cfg.ogsUser);
+        const game = parseSgf(await this.ogs.sgf(id), id, this.cfg.ogsUser);
         if (game.moves.length < this.cfg.minMoves || !game.userColor) continue;
-        const a = this.store.peek(game, visits);
-        if (a && this.store.progress(a) === 1) items.push({ game, analysis: a });
-        else {
-          missing.push(it.id);
-          if (analyzeMissing) this.store.ensure(game, visits).catch(() => {});
-        }
+        const analysis = this.store.peek(game, visits, false);
+        if (!analysis || this.store.progress(analysis) < 1) continue;
+        k++;
+        yield { game, analysis };
       } catch { /* partie illisible : ignorée */ }
     }
-    if (!items.length) return `aucune partie analysée parmi les ${list.length} dernières${analyzeMissing ? ' · analyse lancée en fond' : ' · relancer avec analyser_manquantes=true'}`;
+  }
+
+  private backgroundNote(): string {
+    const st = this.library?.state();
+    return st ? `analyse de fond : ${st.done}/${st.total} parties 19×19${st.paused ? ' (en pause)' : ''}` : '';
+  }
+
+  async playerStats(n: number): Promise<string> {
+    const items: { game: Game; analysis: GameAnalysis }[] = [];
+    for await (const it of this.analysedGames(n)) items.push(it);
+    if (!items.length) return `aucune partie analysée pour l'instant · ${this.backgroundNote()}`;
     const p = summarizePlayer(items);
-    const lines = [
-      `${p.games} parties analysées, ${p.moves} coups · perte moyenne ${p.avgLoss} pt/coup · ${p.bigErrors} fautes ≥ 5 pts`,
+    const span = `${items.at(-1)!.game.date ?? ''} → ${items[0].game.date ?? ''}`.trim();
+    return [
+      `${p.games} parties analysées${span !== '→' ? ` (${span})` : ''}, ${p.moves} coups · perte moyenne ${p.avgLoss} pt/coup · ${p.bigErrors} fautes ≥ 5 pts`,
       'par phase : ' + p.byPhase.map((b) => `${b.phase} ${b.avgLoss} (${b.bigErrors} fautes)`).join(' · '),
       `suivis coûteux : ${p.follow} (-${p.followLoss} pts) · punitions ratées : ${p.missedPunish} · points ignorés : ${p.ignored} séquences (-${p.ignoredLoss} pts)`,
-    ];
-    if (missing.length) lines.push(`non analysées : ${missing.length}${analyzeMissing ? ' (analyse lancée en fond)' : ''}`);
-    return lines.join('\n');
+      this.backgroundNote(),
+    ].filter(Boolean).join('\n');
   }
+
+  async momentsAcross(n: number, perGame: number, minLoss: number, range?: string): Promise<string> {
+    const m = range ? /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(range) : null;
+    if (range && !m) return 'plage de coups attendue sous la forme « 30-60 »';
+    const [lo, hi] = m ? [+m[1], +m[2]] : [0, Infinity];
+    const out: string[] = [];
+    let games = 0;
+    for await (const { game, analysis } of this.analysedGames(n)) {
+      games++;
+      const ms = keyMoments(game, analysis, game.userColor!, 20)
+        .filter((x) => x.loss >= minLoss && x.n >= lo && x.n <= hi)
+        .slice(0, perGame);
+      const res = game.result ? ` ${game.result}` : '';
+      out.push(`${this.labelOf(game.id)} (${colorName(game.userColor!)}${res}) : ${ms.map((x) => `${x.streak ? '' : 'coup '}${fmtMoment(x)}`).join(' ; ') || 'rien au-dessus du seuil'}`);
+    }
+    if (!games) return `aucune partie analysée pour l'instant · ${this.backgroundNote()}`;
+    return [...out, this.backgroundNote()].filter(Boolean).join('\n');
+  }
+
 }

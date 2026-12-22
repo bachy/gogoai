@@ -17,7 +17,10 @@ import { JosekiExplorer } from './joseki.js';
 import type { CoachBridge } from './bridge.js';
 import { addressees, ENGINE_NAME, ENGINES, lastAddressee, promptFor } from '../shared/route.js';
 import { VibeBridge, writeVibeHome } from './vibe.js';
-import type { ChatItem, ClientMsg, CoachEngine, ServerMsg } from '../shared/protocol.js';
+import { Library } from './library.js';
+import { PlayerMemory } from './memory.js';
+import { findRefs, splitRef } from '../shared/refs.js';
+import type { ChatInfo, ChatItem, ClientMsg, CoachEngine, ServerMsg } from '../shared/protocol.js';
 
 const cfg = loadConfig();
 const DATA = process.env.GOGOAI_DATA ? resolve(process.env.GOGOAI_DATA) : join(ROOT, 'data'); // GOGOAI_DATA : instance séparée (démo, tests)
@@ -29,7 +32,12 @@ const store = new AnalysisStore(join(DATA, 'analysis'), kata, cfg.katago.model);
 const ogs = new Ogs(DATA, cfg.ogsId, cfg.ogsUser);
 const session = new Session(join(DATA, 'arbres'));
 new Overlay(session, kata, cfg.katago.boardVisits);
-const coach = new Coach(cfg, session, kata, store, ogs, new JosekiExplorer(join(DATA, 'oje')));
+const library = new Library(join(DATA, 'library.json'), ogs, store, {
+  user: cfg.ogsUser, visits: cfg.katago.fullVisits, model: cfg.katago.model, minMoves: cfg.minMoves,
+  size: cfg.library.size, pollMinutes: cfg.library.pollMinutes, isOpen: (id) => session.game?.id === id,
+});
+const memory = new PlayerMemory(join(DATA, 'memoire-joueur.md'));
+const coach = new Coach(cfg, session, kata, store, ogs, new JosekiExplorer(join(DATA, 'oje')), library, memory);
 
 // ---------- MCP ----------
 const TOKEN = randomBytes(16).toString('hex');
@@ -44,9 +52,10 @@ const mcp = makeMcpHandler(() => coach.tools(), (name, args, result, ms) => log(
 // ---------- chat ----------
 // Deux coaches dans le même chat : @claude / @vibe / @tous, sinon le dernier interlocuteur.
 // Un seul parle à la fois ; chacun reçoit ce qui s'est dit sans lui depuis son dernier tour (route.ts).
+const GENERAL = 'general';   // conversation générale : sur toutes les parties, liée à aucune
 const sessionsFile = join(DATA, 'sessions.json');
 const sessions: Record<string, string> = existsSync(sessionsFile) ? JSON.parse(readFileSync(sessionsFile, 'utf8')) : {};
-let chatKey = 'general';
+let chatKey = GENERAL;
 let history: ChatItem[] = loadHistory(chatKey);
 const bridges: Partial<Record<CoachEngine, CoachBridge>> = {};
 let active: CoachEngine | null = null;                                    // coach en train de répondre
@@ -70,8 +79,31 @@ function switchChat(key: string) {
   chatKey = key;
   history = loadHistory(key);
   broadcast({ type: 'chat-history', items: history });
+  broadcast({ type: 'chat-info', chat: chatInfo() });
   broadcast({ type: 'busy', busy: false });
   broadcast({ type: 'addressee', who: lastAddressee(history, cfg.coach) });
+  session.changed();   // last.json retient la conversation ouverte
+}
+
+function chatInfo(): ChatInfo {
+  const general = chatKey === GENERAL;
+  return { key: chatKey, general, label: general ? 'Générale' : coach.labelOf(chatKey) };
+}
+
+/** Étiquettes de parties citées dans un texte (« CoenLoss coup 37 ») → id, figées dans l'élément du chat. */
+function linksIn(text: string): Record<string, string> | undefined {
+  const labels = library.labels();
+  const out: Record<string, string> = {};
+  for (const h of findRefs(text, Object.keys(labels))) if (h.game) out[h.game] = labels[h.game];
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Consignes propres à la conversation, ajoutées au prompt de chaque coach : mémoire du joueur, conversation générale. */
+function promptExtra(): string {
+  const general = chatKey === GENERAL
+    ? "\n\n## Cette conversation\n\nC'est la conversation générale : elle porte sur l'ensemble des parties de bhbh, pas sur celle qui est affichée. Ce que tu lis avec le paramètre `partie` n'est pas sur son goban ; pour lui montrer une position, ouvre la partie (`ouvrir_partie`) ou donne la référence complète, qu'il cliquera.\n"
+    : '';
+  return memory.forPrompt() + general;
 }
 
 /** Clé de sessions.json : la conversation Claude garde la clé historique, les autres sont préfixées. */
@@ -83,14 +115,16 @@ function getBridge(engine: CoachEngine): CoachBridge {
   const key = sessionKey(engine);
   let b: CoachBridge;
   if (engine === 'vibe') {
+    const vibeExtra = join(DATA, 'prompt-vibe-extra.md');
+    writeFileSync(vibeExtra, promptExtra());
     b = new VibeBridge({
       bin: cfg.vibe.bin, model: cfg.vibe.model, home: VIBE_HOME, cwd: join(DATA, 'vibe-cwd'),
-      promptFiles: [join(ROOT, 'coach.md'), join(ROOT, 'coach-vibe.md')], resume: sessions[key],
+      promptFiles: [join(ROOT, 'coach.md'), join(ROOT, 'coach-vibe.md'), vibeExtra], resume: sessions[key],
       maxTurns: cfg.vibe.maxTurns, timeLimit: cfg.vibe.timeLimit,
     });
   } else {
     const prompt = join(DATA, 'prompt-claude.md');
-    writeFileSync(prompt, readFileSync(join(ROOT, 'coach.md'), 'utf8') + '\n\nDans ce chat, tu es Claude.\n');
+    writeFileSync(prompt, readFileSync(join(ROOT, 'coach.md'), 'utf8') + promptExtra() + '\n\nDans ce chat, tu es Claude.\n');
     b = new ClaudeBridge({
       bin: cfg.claude.bin, model: cfg.claude.model, cwd: join(DATA, 'claude-cwd'),
       mcpConfigFile: mcpFile, systemPromptFile: prompt, resume: sessions[key],
@@ -111,12 +145,20 @@ function getBridge(engine: CoachEngine): CoachBridge {
   b.on('end', (r: { error?: string; cost?: number }) => {
     current = null;
     // la réponse garde la position que le coach montrait, pour y revenir plus tard
+    // game : partie affichée à la fin de la réponse, que visent ses références sans étiquette
     const ref = session.coachRef;
+    const game = session.game?.id;
     const last = history.at(-1);
-    if (ref && last?.role === 'assistant') last.ref = ref;
+    let links: Record<string, string> | undefined;
+    if (last?.role === 'assistant') {
+      if (ref) last.ref = ref;
+      if (game) last.game = game;
+      links = linksIn(last.text);
+      if (links) last.links = links;
+    }
     if (r.error) history.push({ role: 'tool', text: `⚠ ${r.error}`, who: engine });
     saveHistory();
-    broadcast({ type: 'chat-end', error: r.error, cost: r.cost, ref, who: engine });
+    broadcast({ type: 'chat-end', error: r.error, cost: r.cost, ref, game, links, who: engine });
     active = null;
     const next = queue.shift();
     if (next) { turn(next.engine, next.at, next.message); return; }
@@ -138,7 +180,7 @@ function autoReview() {
   const waited = reviewWaiting;
   reviewWaiting = null;
   if (!g || !g.userColor || talkedAbout === g || (waited && waited !== g)) return;
-  if (chatKey === g.id && history.length) return;
+  if (chatKey !== g.id || history.length) return;   // seulement dans la conversation, encore vide, de cette partie
   if (active) { reviewWaiting = g; return; }
   const engine = cfg.coach;
   const note = { name: 'analyse terminée', summary: `· ${ENGINE_NAME[engine]} commence la revue` };
@@ -156,9 +198,11 @@ function onChat(text: string) {
   if (active) { status('un coach est déjà en train de répondre', 'warn'); return; }
   talkedAbout = session.game;
   const ref = session.game ? session.ref : undefined;
+  const game = session.game?.id;
   const to = addressees(text, lastAddressee(history, cfg.coach));
-  history.push({ role: 'user', text, ref, to });
-  broadcast({ type: 'chat-user', text, ref, to });
+  const links = linksIn(text);
+  history.push({ role: 'user', text, ref, game, to, ...(links ? { links } : {}) });
+  broadcast({ type: 'chat-user', text, ref, game, to });
   broadcast({ type: 'addressee', who: to.at(-1)! });
   const at = history.length - 1;
   const message = withContext(text);   // même position pour tous les destinataires
@@ -168,7 +212,9 @@ function onChat(text: string) {
 
 /** Préfixe [goban: …] : position affichée et points montrés par l'utilisateur. */
 function withContext(text: string): string {
-  const ctx = session.game ? `[goban: partie ${session.game.id} · ${session.takeUserContext().replace(/^\[goban: /, '')}` : '';
+  const where = chatKey === GENERAL ? 'conversation générale · ' : '';
+  const g = session.game;
+  const ctx = g ? `[${where}goban: partie ${coach.labelOf(g.id)} (id ${g.id}) · ${session.takeUserContext().replace(/^\[goban: /, '')}` : where ? `[${where}aucune partie affichée]` : '';
   return ctx ? `${ctx}\n${text}` : text;
 }
 
@@ -200,18 +246,25 @@ async function onClient(ws: WebSocket, m: ClientMsg) {
       case 'hello':
         send({ type: 'view', view: session.view() });
         send({ type: 'chat-history', items: history });
+        send({ type: 'chat-info', chat: chatInfo() });
+        send({ type: 'library', library: library.state() });
         send({ type: 'busy', busy: !!active, who: active ?? undefined });
         send({ type: 'addressee', who: lastAddressee(history, cfg.coach) });
         break;
-      case 'list-games': {
-        const games = await coach.listGames(30);
-        send({ type: 'games', games });
+      case 'list-games': send({ type: 'library', library: library.state() }); break;
+      case 'library-sync': {
+        status('relevé des parties OGS…');
+        const k = await library.sync();
+        status(k ? `${k} nouvelle${k > 1 ? 's' : ''} partie${k > 1 ? 's' : ''}` : 'aucune nouvelle partie');
         break;
       }
+      case 'library-pause': library.setPaused(m.paused); break;
+      case 'general-chat': switchChat(GENERAL); break;
+      case 'game-chat': if (session.game) switchChat(session.game.id); break;
       case 'open-game':
         status(`ouverture de la partie ${m.id}…`);
         await coach.openGame(m.id);
-        switchChat(m.id);
+        if (chatKey !== GENERAL) switchChat(m.id);   // la conversation générale reste ouverte
         status('');
         break;
       case 'goto': session.goTo(m.n); break;
@@ -221,7 +274,13 @@ async function onClient(ws: WebSocket, m: ClientMsg) {
         session.changed();
         break;
       case 'essai': session.essai = m.on; session.changed(); break;
-      case 'show': session.show(m.ref); break;
+      case 'show': {
+        // référence vers une autre partie : on l'ouvre sans quitter la conversation en cours
+        const { game, ref } = splitRef(m.ref);
+        if (game && game !== session.game?.id) { status(`ouverture de ${coach.labelOf(game)}…`); await coach.openGame(game); status(''); }
+        session.show(ref);
+        break;
+      }
       case 'nav': session.nav(m.dir); break;
       case 'rename-rev': session.renameRev(m.id, m.title, 'user'); break;
       case 'delete-rev': session.deleteRev(m.id); break;
@@ -295,14 +354,24 @@ const lastFile = join(DATA, 'last.json');
 let lastSaved = '';
 session.on('view', () => {
   if (!session.game) return;
-  const cur = JSON.stringify({ id: session.game.id, n: session.n, ref: session.ref, display: session.display });
+  const cur = JSON.stringify({ id: session.game.id, n: session.n, ref: session.ref, display: session.display, chat: chatKey });
   if (cur !== lastSaved) { lastSaved = cur; writeFileSync(lastFile, cur); }
 });
 if (existsSync(lastFile)) {
   const last = JSON.parse(readFileSync(lastFile, 'utf8'));
   Object.assign(session.display, last.display);
-  coach.openGame(last.id).then(() => { switchChat(last.id); try { session.show(last.ref ?? String(last.n ?? 0)); } catch { session.goTo(last.n ?? 0); } }).catch((e) => log(`reprise : ${e.message}`));
+  coach.openGame(last.id).then(() => { switchChat(last.chat ?? last.id); try { session.show(last.ref ?? String(last.n ?? 0)); } catch { session.goTo(last.n ?? 0); } }).catch((e) => log(`reprise : ${e.message}`));
 }
+
+// bibliothèque : relevé OGS et analyse de fond (GOGOAI_NO_LIBRARY : instance de test, sans réseau ni GPU en fond)
+library.on('changed', () => broadcast({ type: 'library', library: library.state() }));
+library.on('status', (t: string) => status(t, 'warn'));
+library.on('log', (t: string) => log(t));
+library.on('news', (ids: string[]) => {
+  log(`nouvelles parties OGS : ${ids.join(', ')}`);
+  status(`nouvelle partie OGS : ${ids.map((id) => coach.labelOf(id)).join(', ')} · analyse prioritaire`);
+});
+if (!process.env.GOGOAI_NO_LIBRARY) library.start();
 
 server.listen(cfg.port, '127.0.0.1', () => log(`gogoai sur http://127.0.0.1:${cfg.port}`));
 

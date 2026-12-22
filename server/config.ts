@@ -29,6 +29,10 @@ const defaults = {
     timeLimit: 600,      // secondes par message
   },
   minMoves: 30,        // parties trop courtes ignorées
+  library: {
+    size: 19,            // analyse de fond : seules les parties de cette taille
+    pollMinutes: 10,     // relevé des nouvelles parties OGS (0 : jamais)
+  },
 };
 export type Config = typeof defaults;
 
@@ -41,7 +45,8 @@ function merge<T>(a: T, b: any): T {
 
 export function loadConfig(): Config {
   let c = defaults;
-  for (const f of ['config.json', 'config.local.json']) {
+  // GOGOAI_CONFIG : réglages en plus, pour une instance de test (faux KataGo, pas de relevé OGS…)
+  for (const f of ['config.json', 'config.local.json', process.env.GOGOAI_CONFIG].filter(Boolean) as string[]) {
     const p = resolve(ROOT, f);
     if (existsSync(p)) c = merge(c, JSON.parse(readFileSync(p, 'utf8')));
   }

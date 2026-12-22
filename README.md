@@ -52,10 +52,23 @@ npm run typecheck
 
 ## Utilisation
 
-- **Parties** : liste des dernières parties OGS de bhbh, ou ouverture par id/lien. L'analyse KataGo
-  de toute la partie démarre en fond (≈ 10 min pour 260 coups, en cache ensuite) ; la courbe d'avance
-  se remplit au fur et à mesure, les moments clés apparaissent à la fin
+- **Parties** : toutes les parties OGS de bhbh, de la plus récente à la plus ancienne, ou ouverture par id/lien.
+  Ouvrir une partie pas encore analysée lance son analyse KataGo (≈ 10 min pour 260 coups, en cache ensuite) ;
+  la courbe d'avance se remplit au fur et à mesure, les moments clés apparaissent à la fin
   et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
+- **Analyse de fond de toutes les parties** : KataGo analyse une à une toutes les parties 19×19 de bhbh (assez
+  longues), des plus récentes aux plus anciennes, ouvertes ou non. Le serveur relève les nouvelles parties OGS au
+  démarrage puis toutes les 10 minutes (↻ pour le faire tout de suite) ; une nouvelle partie passe devant les autres,
+  l'analyse en cours lui cède la place et reprendra là où elle s'était arrêtée. Dans la liste : ✓ analysée,
+  pourcentage en cours, · en attente, – hors champ (autre taille, trop courte). **Pause** arrête l'analyse de fond
+  (gardé au redémarrage) ; la partie affichée, elle, s'analyse toujours. Index dans `data/library.json`.
+- **Conversation générale** (bouton « Général ») : une conversation sur l'ensemble des parties, liée à aucune. On y
+  ouvre des parties sans la quitter ; « Partie » revient à la conversation de la partie affichée.
+- **Références vers d'autres parties** : le coach écrit « CoenLoss coup 37 » ou « CoenLoss V4.1 » (étiquette = nom de
+  l'adversaire, plus la date s'il revient). Un clic ouvre cette partie à cette position sans changer de conversation.
+  Un « coup 37 » sans étiquette vise la partie affichée à la fin du message.
+- **Mémoire du joueur** : `data/memoire-joueur.md`, partagée par toutes les conversations et les deux coaches, jointe
+  à leurs consignes. Le coach y note les constats établis (outils `noter`, `oublier`) ; le fichier se corrige à la main.
 - **Deux coaches** : `@claude …` ou `@vibe …` (aussi `@mistral`) choisit le coach, `@tous` fait répondre Claude
   puis Vibe. Sans `@`, le message va au dernier coach interpellé. La pastille au-dessus du champ montre le
   destinataire ; un clic passe de Claude à Vibe puis aux deux. Taper `@` propose les coaches (↑ ↓, Tab ou Entrée).
@@ -86,7 +99,7 @@ npm run typecheck
 - **Essai** : un clic pose une pierre (dans l'arbre) ; « Annuler un coup », « Retour à la partie », Échap.
 - Chaque message au coach est précédé d'une ligne `[goban: partie … · coup … · V2.3 … · point montré …]`.
 - **Stop** interrompt la réponse (et le second coach d'un `@tous`) ; la conversation reprend ensuite (`--resume`).
-  Une conversation par partie, avec une session par coach.
+  Une conversation par partie, plus la conversation générale, avec une session par coach.
 
 ## Architecture
 
@@ -103,7 +116,10 @@ Navigateur (Preact + Shudan) ──WebSocket /ws──┐
                ├─ analysis.ts  analyse complète par paquets de 8 tours, cache data/analysis/
                ├─ stats.ts     pertes, suivis, punitions ratées, points ignorés, moments clés
                ├─ ogs.ts       liste des parties + SGF (cache data/sgf/)
-               ├─ tools.ts     outils du coach (réponses texte courtes)
+               ├─ library.ts   index des parties, étiquettes, analyse de fond, relevé OGS (data/library.json)
+               ├─ memory.ts    mémoire du joueur (data/memoire-joueur.md)
+               ├─ tools.ts     outils du coach (réponses texte courtes) ; `partie` + `coup` : lecture
+               │               d'une autre partie sans toucher au goban
                ├─ joseki.ts    base de joseki d'OGS : séquence d'un coin, orientations, cache data/oje/
                ├─ shapes.ts    échelles, espaces d'œil, faux yeux, coupes, triangles vides
                ├─ mcp.ts       serveur MCP HTTP intégré (/mcp, jeton Bearer)
@@ -125,13 +141,15 @@ motif qui les retient), `--auto-approve`, `--system-prompt-file` (`coach.md` + `
 propres à Vibe), dossier de travail vide `data/vibe-cwd/`. Le flux n'est pas lettre par lettre : le texte
 arrive par paragraphe. Vibe laisse des journaux en lecture seule dans `data/vibe-home/logs/`.
 
-Les sessions sont rangées dans `data/sessions.json` : `<partie>` pour Claude, `vibe:<partie>` pour Vibe.
+Les sessions sont rangées dans `data/sessions.json` : `<partie>` pour Claude, `vibe:<partie>` pour Vibe
+(`general` et `vibe:general` pour la conversation générale).
 Chaque élément du chat (`data/chats/`) porte son auteur (`who`) ou ses destinataires (`to`) ; l'historique
 d'avant les deux coaches est attribué à Claude.
 
 ## Configuration
 
-Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis `config.local.json` :
+Valeurs par défaut dans `server/config.ts`, surchargées par `config.json`, `config.local.json`, puis le fichier
+désigné par `GOGOAI_CONFIG` (instance de test). `GOGOAI_NO_LIBRARY=1` coupe le relevé OGS et l'analyse de fond.
 
 | clé | défaut | rôle |
 |---|---|---|
@@ -140,6 +158,8 @@ Valeurs par défaut dans `server/config.ts`, surchargées par `config.json` puis
 | `katago.fullVisits` | 100 | visites par tour, analyse de fond |
 | `katago.pointVisits` | 500 | visites, analyse ponctuelle (≈ 8 s) |
 | `katago.demoVisits` / `demoSeconds` | 120 / 45 | démonstration de statut : visites par position, durée maximale |
+| `library.size` | 19 | analyse de fond : taille de goban retenue |
+| `library.pollMinutes` | 10 | relevé des nouvelles parties OGS (0 : jamais) |
 | `coach` | claude | coach par défaut : premier message sans `@`, revue automatique |
 | `claude.model` | opus | modèle de Claude |
 | `vibe.model` | mistral-5-0-flash | modèle de Vibe |
