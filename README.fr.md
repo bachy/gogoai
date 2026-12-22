@@ -1,6 +1,6 @@
 # <img src="docs/icon.png" width="48" align="top" alt=""> gogoai
 
-[English](README.md) · Français
+[English](README.md) · Français · [Site](https://bachy.github.io/gogoai/?lang=fr)
 
 Revue de parties de go en local : **chat avec deux coaches à gauche, arbre des variantes au milieu, goban à droite**.
 Les coaches, **Claude** et **Vibe** (Mistral), commentent, posent des marques, jouent des variantes et vérifient tout
@@ -36,6 +36,8 @@ Prérequis : Linux (seul système testé), Node 20.11+, `katago` (≥ 1.13, back
 Pour le second coach : Mistral Vibe (≥ 3.2) connecté (`vibe --setup`) ; sans lui, seul `@vibe` échoue.
 
 ```bash
+git clone https://github.com/bachy/gogoai.git
+cd gogoai
 npm install
 scripts/get-network.sh      # réseau KataGo b18, 98 Mo (d'autres : https://katagotraining.org/networks/)
 ```

@@ -3,6 +3,8 @@
   "private": true,
   "description": "Local go game review: an LLM coach that checks everything with KataGo",
   "license": "GPL-3.0-only",
+  "homepage": "https://bachy.github.io/gogoai/",
+  "repository": "github:bachy/gogoai",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"tsx watch server/app.ts\" \"vite\"",

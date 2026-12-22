@@ -1,6 +1,6 @@
 # <img src="docs/icon.png" width="48" align="top" alt=""> gogoai
 
-**Review your go games with an AI coach that checks everything it says.** English · [Français](README.fr.md)
+**Review your go games with an AI coach that checks everything it says.** English · [Français](README.fr.md) · [Website](https://bachy.github.io/gogoai/)
 
 gogoai runs on your computer. An LLM coach talks with you on the left, the board is on the right, and every reading the
 coach gives is verified with [KataGo](https://github.com/lightvector/KataGo), also running locally.
@@ -38,7 +38,7 @@ coach gives is verified with [KataGo](https://github.com/lightvector/KataGo), al
 ## Install
 
 ```bash
-git clone https://figureslibres.io/gitea/bachir/gogoai.git
+git clone https://github.com/bachy/gogoai.git
 cd gogoai
 npm install
 scripts/get-network.sh      # KataGo network, 98 MB
