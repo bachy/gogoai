@@ -51,18 +51,19 @@ export interface GameItem {
   userColor: Color | null; userWon: boolean | null;
   label: string;                 // étiquette dans le chat : l'adversaire, plus la date s'il revient
   size: number;
-  /** Analyse de fond : faite, en cours, à faire, hors champ (taille, trop courte, illisible). */
-  analysis: 'done' | 'running' | 'queued' | 'skipped';
+  /** Analyse de fond : faite, en cours, à faire, hors champ (taille, trop courte, illisible), pas demandée (réglages). */
+  analysis: 'done' | 'running' | 'queued' | 'skipped' | 'off';
   progress: number;              // 0..1
 }
 
 /** Bibliothèque des parties de l'utilisateur et analyse de fond. */
 export interface LibraryState {
   games: GameItem[];
-  done: number; total: number;   // parties analysées / à analyser (19×19, assez longues)
+  done: number; total: number;   // parties analysées / à analyser (19×19, assez longues, voulues par les réglages)
   size: number;                  // taille de goban analysée
   running: string | null;        // id de la partie en cours d'analyse
   paused: boolean;
+  auto: boolean;                 // analyse automatique des nouvelles ou des anciennes parties demandée
   syncing: boolean;              // relevé OGS en cours
   lastSync: string | null;       // date ISO du dernier relevé réussi
 }

@@ -210,9 +210,9 @@ function KataGoBadge({ library, settings, onClick, onError }: { library: Library
   if (!library) return null;
   const running = library.games.find((g) => g.id === library.running);
   const pct = library.total ? library.done / library.total : 0;
-  const state = library.paused ? t('kata.paused') : running ? `${Math.round(running.progress * 100)} % · ${running.label}` : library.done === library.total ? t('kata.upToDate') : '';
+  const state = !library.auto ? t('kata.autoOff') : library.paused ? t('kata.paused') : running ? `${Math.round(running.progress * 100)} % · ${running.label}` : library.done === library.total ? t('kata.upToDate') : '';
   return (
-    <button class={'katago' + (library.paused ? ' paused' : running ? ' busy' : '')} onClick={onClick}
+    <button class={'katago' + (library.paused || !library.auto ? ' paused' : running ? ' busy' : '')} onClick={onClick}
       title={`${t('kata.title', { done: library.done, total: library.total })}${state ? ` · ${state}` : ''}`}>
       <span class="label">KataGo {library.done}/{library.total}</span>
       <span class="meter"><span style={{ width: `${Math.round(pct * 100)}%` }} /></span>
@@ -225,7 +225,7 @@ function Empty({ onOpen }: { onOpen: () => void }) {
   return <div class="empty"><p>{t('empty.none')}</p><button onClick={onOpen}>{t('empty.choose')}</button><p class="hint">{t('empty.hint')}</p></div>;
 }
 
-const ANALYSIS_MARK = { done: '✓', running: '', queued: '·', skipped: '–' };
+const ANALYSIS_MARK = { done: '✓', running: '', queued: '·', skipped: '–', off: '' };
 
 /** Liste de toutes les parties : prend la place du chat et de l'arbre. */
 function GamesView({ library, hasUser, view, onOpen }: { library: LibraryState | null; hasUser: boolean; view: ViewState | null; onOpen: (id: string) => void }) {
@@ -259,8 +259,8 @@ function GamesView({ library, hasUser, view, onOpen }: { library: LibraryState |
       {library && (
         <div class="lib-status">
           <span>{t('games.background', { done: library.done, total: library.total, size: library.size })}
-            {library.paused ? ` · ${t('kata.paused')}` : running ? ` · ${t('games.running', { label: running.label, pct: Math.round(running.progress * 100) })}` : ''}</span>
-          <button onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? t('games.resume') : t('games.pause')}</button>
+            {!library.auto ? ` · ${t('kata.autoOff')}` : library.paused ? ` · ${t('kata.paused')}` : running ? ` · ${t('games.running', { label: running.label, pct: Math.round(running.progress * 100) })}` : ''}</span>
+          {library.auto && <button onClick={() => send({ type: 'library-pause', paused: !library.paused })}>{library.paused ? t('games.resume') : t('games.pause')}</button>}
         </div>
       )}
       <div class="game head"><span /><span>{t('games.opponent')}</span><span /><span>{t('games.result')}</span><span>{t('games.date')}</span><span>{t('games.analysis')}</span></div>

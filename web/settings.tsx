@@ -1,7 +1,7 @@
 // Panneau des réglages : construit d'après FIELDS (shared/settings.ts).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { hasKey, t } from '../shared/i18n.js';
-import { FIELDS, type Field, type FieldErrors, type FieldKey, type SettingsState, type SettingValues } from '../shared/settings.js';
+import { FIELDS, type Field, type FieldErrors, type FieldKey, type SettingsState, type SettingValue, type SettingValues } from '../shared/settings.js';
 
 const SECTIONS = ['general', 'katago', 'coaches'] as const;
 
@@ -14,7 +14,7 @@ export function SettingsPanel({ state, busy, result, onSave, onClose }: {
   const [values, setValues] = useState<SettingValues>(state.values);
   const [saving, setSaving] = useState(false);
   const box = useRef<HTMLFormElement>(null);
-  const set = (k: FieldKey, v: string | number) => setValues((x) => ({ ...x, [k]: v }));
+  const set = (k: FieldKey, v: SettingValue) => setValues((x) => ({ ...x, [k]: v }));
   const changed = FIELDS.filter((f) => values[f.key] !== state.values[f.key]);
 
   useEffect(() => { box.current?.querySelector<HTMLElement>('select, input')?.focus(); }, []);
@@ -56,24 +56,27 @@ export function SettingsPanel({ state, busy, result, onSave, onClose }: {
   );
 }
 
-function Row({ f, value, error, onChange }: { f: Field; value: string | number; error?: string; onChange: (v: string | number) => void }) {
+function Row({ f, value, error, onChange }: { f: Field; value: SettingValue; error?: string; onChange: (v: SettingValue) => void }) {
   const id = `set-${f.key}`, help = `set.${f.key}.help`;
   const common = { id, 'aria-invalid': !!error, 'aria-describedby': `${id}-help` };
+  const shown = typeof value === 'boolean' ? '' : value;
   const text = (e: Event) => (e.target as HTMLInputElement).value;
   return (
     <div class={'row' + (error ? ' invalid' : '')}>
       <label for={id}>{t(`set.${f.key}`)}{!f.live && <span class="restart"> ⟳</span>}</label>
-      {f.kind === 'choice' ? (
-        <select {...common} value={value} onChange={(e) => onChange(text(e))}>
+      {f.kind === 'toggle' ? (
+        <input {...common} type="checkbox" checked={value === true} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
+      ) : f.kind === 'choice' ? (
+        <select {...common} value={shown} onChange={(e) => onChange(text(e))}>
           {f.choices!.map(([v, name]) => <option value={v}>{name}</option>)}
         </select>
       ) : f.kind === 'lines' ? (
-        <textarea {...common} rows={3} value={value} onInput={(e) => onChange(text(e))} />
+        <textarea {...common} rows={3} value={shown} onInput={(e) => onChange(text(e))} />
       ) : f.kind === 'number' ? (
-        <input {...common} type="number" min={f.min} max={f.max} step={1} value={value}
+        <input {...common} type="number" min={f.min} max={f.max} step={1} value={shown}
           onInput={(e) => onChange(text(e) === '' ? '' : Number(text(e)))} />
       ) : (
-        <input {...common} type="text" spellcheck={false} value={value} onInput={(e) => onChange(text(e))} />
+        <input {...common} type="text" spellcheck={false} value={shown} onInput={(e) => onChange(text(e))} />
       )}
       <small id={`${id}-help`}>{error ?? (hasKey(help) ? t(help) : '')}</small>
     </div>

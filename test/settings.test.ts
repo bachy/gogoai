@@ -56,6 +56,12 @@ describe('réglages', () => {
     expect(Object.keys(r.errors!).sort()).toEqual(['katago.bin', 'katago.fullVisits', 'katago.model', 'language', 'ogsUser']);
     expect(existsSync(file)).toBe(false);
   });
+  it('cases à cocher : vrai ou faux, sans redémarrage', async () => {
+    expect((await saveSettings({ 'library.analyseOld': 'no' }, player)).errors).toHaveProperty(['library.analyseOld']);
+    expect(await saveSettings({ 'library.analyseOld': false, 'library.analyseNew': true }, player)).toEqual({ changed: ['library.analyseOld'] });
+    expect(loadConfig().library).toMatchObject({ analyseOld: false, analyseNew: true });
+    expect(needsRestart(['library.analyseOld', 'library.analyseNew'])).toBe(false);
+  });
   it('OGS injoignable : le dire, sans rien changer', async () => {
     const r = await saveSettings({ ogsUser: 'someone' }, async () => { throw new Error('offline'); });
     expect(r.errors!.ogsUser).toContain('offline');

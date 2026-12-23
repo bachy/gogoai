@@ -68,7 +68,7 @@ npm run typecheck
   démarrage puis toutes les 10 minutes (↻ pour le faire tout de suite) ; une nouvelle partie passe devant les autres,
   l'analyse en cours lui cède la place et reprendra là où elle s'était arrêtée. Dans la liste : ✓ analysée,
   pourcentage en cours, · en attente, – hors champ (autre taille, trop courte). **Pause** (onglet Parties) arrête l'analyse de fond
-  (gardé au redémarrage) ; la partie affichée, elle, s'analyse toujours. Index dans `data/library.json`.
+  (gardé au redémarrage) ; les réglages ⚙ la coupent séparément pour les nouvelles et les anciennes parties ; la partie affichée, elle, s'analyse toujours. Index dans `data/library.json`.
 - **Conversation générale** (onglet « Générale ») : une conversation sur l'ensemble des parties, liée à aucune. On y
   ouvre des parties sans la quitter ; l'onglet « Partie … » mène à la conversation de la partie affichée.
 - **Références vers d'autres parties** : le coach écrit « CoenLoss coup 37 » ou « CoenLoss V4.1 » (étiquette = nom de
@@ -183,6 +183,7 @@ désigné par `GOGOAI_CONFIG` (instance de test). `GOGOAI_NO_LIBRARY=1` coupe le
 | `katago.demoVisits` / `demoSeconds` | 120 / 45 | démonstration de statut : visites par position, durée maximale |
 | `library.size` | 19 | analyse de fond : taille de goban retenue |
 | `library.pollMinutes` | 10 | relevé des nouvelles parties OGS (0 : jamais) |
+| `library.analyseNew` / `analyseOld` | true / true | analyse de fond des parties arrivées depuis le premier relevé OGS / de celles qui existaient déjà |
 | `coach` | claude | coach par défaut : premier message sans `@`, revue automatique |
 | `claude.model` | opus | modèle de Claude |
 | `vibe.model` | mistral-5-0-flash | modèle de Vibe |

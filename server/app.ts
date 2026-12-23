@@ -41,9 +41,10 @@ const store = new AnalysisStore(join(DATA, 'analysis'), kata, cfg.katago.model);
 const ogs = new Ogs(DATA, cfg.ogsId, cfg.ogsUser);
 const session = new Session(join(DATA, 'arbres'));
 new Overlay(session, kata, cfg.katago.boardVisits);
+const autoAnalysis = () => ({ new: cfg.library.analyseNew, old: cfg.library.analyseOld });
 const library = new Library(join(DATA, 'library.json'), ogs, store, {
   user: cfg.ogsUser, visits: cfg.katago.fullVisits, model: cfg.katago.model, minMoves: cfg.minMoves,
-  ready: kata.ready, size: cfg.library.size, pollMinutes: cfg.library.pollMinutes, isOpen: (id) => session.game?.id === id,
+  ready: kata.ready, size: cfg.library.size, pollMinutes: cfg.library.pollMinutes, auto: autoAnalysis(), isOpen: (id) => session.game?.id === id,
 });
 const memory = new PlayerMemory(join(DATA, 'player-memory.md'));
 const coach = new Coach(cfg, session, kata, store, ogs, new JosekiExplorer(join(DATA, 'oje')), library, memory);
@@ -268,6 +269,7 @@ async function onSettings(values: Partial<SettingValues>) {
   Object.assign(cfg, loadConfig());   // même objet : les outils du coach le partagent
   setLang(cfg.language);
   library.relabel();
+  if (changed.some((k) => k === 'library.analyseNew' || k === 'library.analyseOld')) library.setAuto(autoAnalysis());
   closeBridges();                     // les consignes du coach en dépendent ; la conversation reprend au message suivant
   prepareVibe();
   broadcast({ type: 'settings', settings: settings() });

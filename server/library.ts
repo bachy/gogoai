@@ -11,6 +11,9 @@ import type { AnalysisStore } from './analysis.js';
 import { type GameListItem, type Ogs, OgsError } from './ogs.js';
 import { shortDate, t } from '../shared/i18n.js';
 
+/** Parties à analyser d'office : les nouvelles (arrivées après le premier relevé OGS), les anciennes. */
+export interface AutoAnalysis { new: boolean; old: boolean }
+
 export interface LibraryOptions {
   user: string;
   visits: number;          // visites par tour de l'analyse de fond
@@ -18,11 +21,12 @@ export interface LibraryOptions {
   minMoves: number;
   size: number;            // seules les parties de cette taille sont analysées
   pollMinutes: number;     // 0 : pas de relevé automatique
+  auto: AutoAnalysis;
   ready?: Promise<void>;   // KataGo prêt ; en échec, pas d'analyse de fond
   isOpen: (id: string) => boolean;   // partie affichée : jamais interrompue
 }
 
-interface Meta { moves?: number; skip?: string; done?: string }
+interface Meta { moves?: number; skip?: string; done?: string; new?: true }
 interface Saved { user?: string; complete: boolean; paused: boolean; lastSync: string | null; games: GameListItem[]; meta: Record<string, Meta> }
 
 export class Library extends EventEmitter {
@@ -34,7 +38,7 @@ export class Library extends EventEmitter {
   private syncing = false;
   private working = false;
   private running: { id: string; progress: number } | null = null;
-  private preempt = false;                     // une nouvelle partie attend : céder la place
+  private preempt = false;                     // une nouvelle partie attend : céder la place (ou la partie en cours n'est plus à analyser)
   private labelsById = new Map<string, string>();
   private idsByLabel = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
@@ -116,9 +120,11 @@ export class Library extends EventEmitter {
       const known = new Set(this.games.map((g) => g.id));
       const first = !this.complete || !known.size;
       const fresh = (await this.ogs.listSince(this.complete ? known : new Set(), { pause: 500 })).filter((g) => !known.has(g.id));
+      const wasComplete = this.complete;
       this.complete = true;
       this.lastSync = new Date().toISOString();
       if (fresh.length) {
+        if (wasComplete) for (const g of fresh) this.meta[g.id] = { ...this.meta[g.id], new: true };
         this.games = [...fresh, ...this.games].sort((a, b) => b.ended.localeCompare(a.ended));
         this.relabel();
         if (this.running && this.next()?.id !== this.running.id) this.preempt = true;   // la nouvelle passe devant
@@ -147,14 +153,25 @@ export class Library extends EventEmitter {
     return this.meta[g.id]?.skip ?? null;
   }
 
+  /** Partie à analyser d'office, selon les réglages. */
+  private wanted(g: GameListItem): boolean { return this.meta[g.id]?.new ? this.o.auto.new : this.o.auto.old; }
+
   /** Prochaine partie à analyser : la plus récente qui ne l'est pas encore. */
   private next(): GameListItem | undefined {
-    return this.games.find((g) => !this.skipReason(g) && !this.isDone(g.id));
+    return this.games.find((g) => this.wanted(g) && !this.skipReason(g) && !this.isDone(g.id));
   }
 
   setPaused(p: boolean) {
     this.paused = p; this.save(); this.changed(true);
     if (!p) this.work();
+  }
+
+  /** Réglages changés : la partie en cours s'arrête si elle n'est plus à analyser (ce qui est calculé est gardé). */
+  setAuto(auto: AutoAnalysis) {
+    this.o.auto = auto;
+    if (this.running && this.next()?.id !== this.running.id) this.preempt = true;
+    this.changed(true);
+    this.work();
   }
 
   /** Partie analysée ailleurs (ouverte sur le goban) : la noter comme faite. */
@@ -192,7 +209,7 @@ export class Library extends EventEmitter {
       return false;
     }
     if (game.moves.length < this.o.minMoves) { this.skip(it.id, 'too short', game.moves.length); return true; }
-    const done = () => { this.meta[it.id] = { moves: game.moves.length, done: this.analysedWith() }; this.save(); };
+    const done = () => { this.meta[it.id] = { ...this.meta[it.id], moves: game.moves.length, done: this.analysedWith() }; this.save(); };
     const a0 = this.store.peek(game, this.o.visits, false);
     if (a0 && this.store.progress(a0) === 1) { done(); return true; }
     this.running = { id: it.id, progress: this.store.progress(a0) };
@@ -223,17 +240,17 @@ export class Library extends EventEmitter {
     return {
       id: g.id, black: g.black, white: g.white, result: g.result, ended: g.ended,
       userColor: g.userColor, userWon: g.userWon, size: g.size, label: this.label(g.id) ?? g.id,
-      analysis: this.isDone(g.id) ? 'done' : this.skipReason(g) ? 'skipped' : running ? 'running' : 'queued',
+      analysis: this.isDone(g.id) ? 'done' : this.skipReason(g) ? 'skipped' : running ? 'running' : this.wanted(g) ? 'queued' : 'off',
       progress: this.isDone(g.id) ? 1 : running ? this.running!.progress : 0,
     };
   }
 
   state(): LibraryState {
-    const todo = this.games.filter((g) => !this.skipReason(g));
+    const todo = this.games.filter((g) => !this.skipReason(g) && (this.wanted(g) || this.isDone(g.id)));
     return {
       games: this.games.map((g) => this.item(g)),
       done: todo.filter((g) => this.isDone(g.id)).length, total: todo.length,
-      size: this.o.size, running: this.running?.id ?? null, paused: this.paused, syncing: this.syncing, lastSync: this.lastSync,
+      size: this.o.size, running: this.running?.id ?? null, paused: this.paused, auto: this.o.auto.new || this.o.auto.old, syncing: this.syncing, lastSync: this.lastSync,
     };
   }
 
@@ -242,7 +259,7 @@ export class Library extends EventEmitter {
     const it = this.item(g);
     const res = g.userWon === null ? g.result : `${g.userWon ? 'won' : 'lost'} ${g.result}`;
     const an = it.analysis === 'done' ? 'analysed' : it.analysis === 'running' ? `analysis ${Math.round(it.progress * 100)}%`
-      : it.analysis === 'queued' ? 'not analysed yet' : `not analysed (${this.skipReason(g)})`;
+      : it.analysis === 'queued' ? 'not analysed yet' : it.analysis === 'off' ? 'not analysed (automatic analysis is off for it; opening it analyses it)' : `not analysed (${this.skipReason(g)})`;
     return `${it.label} · id ${g.id} · ${g.userColor ? colorName(g.userColor) : '?'} · ${res} · ${g.ended.slice(0, 10)} · ${an}`;
   }
 

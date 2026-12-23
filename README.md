@@ -52,7 +52,7 @@ On first launch the settings open: enter your OGS username and check that KataGo
 
 ## Settings
 
-Everything is behind the ⚙ button: language, OGS account, your level and what you want to work on, KataGo program,
+Everything is behind the ⚙ button: language, OGS account, automatic analysis of new and of old games, your level and what you want to work on, KataGo program,
 network and number of visits, coach and models.
 
 ![The settings panel](docs/settings.webp)

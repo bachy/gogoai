@@ -39,6 +39,8 @@ const defaults = {
   library: {
     size: 19,            // analyse de fond : seules les parties de cette taille
     pollMinutes: 10,     // relevé des nouvelles parties OGS (0 : jamais)
+    analyseNew: true,    // analyse de fond des parties arrivées depuis le premier relevé OGS
+    analyseOld: true,    // … et de celles qui existaient déjà
   },
 };
 export type Config = typeof defaults;

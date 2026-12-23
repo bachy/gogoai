@@ -2,7 +2,7 @@
 import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { t } from '../shared/i18n.js';
-import { FIELDS, type Field, type FieldErrors, type FieldKey, type SettingValues } from '../shared/settings.js';
+import { FIELDS, type Field, type FieldErrors, type FieldKey, type SettingValue, type SettingValues } from '../shared/settings.js';
 import { type Config, rawConfig, resolvePath, saveConfig } from './config.js';
 
 const get = (c: any, key: string) => key.split('.').reduce((o, k) => o?.[k], c);
@@ -25,7 +25,8 @@ export function findCommand(cmd: string): boolean {
   return (process.env.PATH ?? '').split(delimiter).some((d) => d && runnable(join(d, cmd)));
 }
 
-function check(f: Field, v: string | number): string | null {
+function check(f: Field, v: SettingValue): string | null {
+  if (f.kind === 'toggle') return typeof v === 'boolean' ? null : t('set.err.choice');
   if (f.kind === 'number') return typeof v === 'number' && Number.isInteger(v) && v >= f.min! && v <= f.max! ? null : t('set.err.number', { min: f.min!, max: f.max! });
   if (typeof v !== 'string') return t('set.err.required');
   if (f.kind === 'choice') return f.choices!.some(([k]) => k === v) ? null : t('set.err.choice');

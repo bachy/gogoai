@@ -49,7 +49,7 @@ function fakeStore() {
   return { store: store as unknown as AnalysisStore, started, pending, step, done };
 }
 
-const opts = { user: 'bhbh', visits: 100, model: 'm', minMoves: 30, size: 19, pollMinutes: 0, isOpen: () => false };
+const opts = { user: 'bhbh', visits: 100, model: 'm', minMoves: 30, size: 19, pollMinutes: 0, auto: { new: true, old: true }, isOpen: () => false };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe('bibliothèque', () => {
@@ -127,6 +127,35 @@ describe('bibliothèque', () => {
     lib.setPaused(false);
     await tick(); await tick();
     expect(fs.started).toEqual(['2', '2']);
+  });
+
+  it('réglages : nouvelles et anciennes parties, chacune à part, à chaud', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gogoai-lib-'));
+    const file = join(dir, 'lib.json');
+    const ogs = fakeOgs([item('2', 'b', '2026-12-02T00:00:00Z'), item('1', 'a', '2026-12-01T00:00:00Z')]);
+    const fs = fakeStore();
+    const lib = new Library(file, ogs, fs.store, { ...opts, auto: { new: true, old: false } });
+    await lib.sync();
+    await tick(); await tick();
+    expect(fs.started).toEqual([]);          // que des anciennes
+    expect(lib.state()).toMatchObject({ done: 0, total: 0, auto: true });
+    expect(lib.state().games.map((g) => g.analysis)).toEqual(['off', 'off']);
+    ogs.games = [item('3', 'c', '2026-12-03T00:00:00Z'), ...ogs.games];
+    await lib.sync();
+    await tick(); await tick();
+    expect(fs.started).toEqual(['3']);
+    lib.setAuto({ new: false, old: true });  // 3 cède, les anciennes démarrent
+    await fs.step('3');
+    await tick();
+    expect(fs.started).toEqual(['3', '2']);
+    lib.setAuto({ new: false, old: false });
+    await fs.step('2');
+    await tick();
+    expect(fs.pending.size).toBe(0);
+    expect(lib.state()).toMatchObject({ running: null, auto: false });
+    // après redémarrage, 3 est toujours une nouvelle partie
+    const again = new Library(file, ogs, fs.store, { ...opts, auto: { new: true, old: false } });
+    expect(again.state().games.map((g) => g.analysis)).toEqual(['queued', 'off', 'off']);
   });
 
   it('relevé incrémental : une fois complet, ne redemande que les nouvelles', async () => {
