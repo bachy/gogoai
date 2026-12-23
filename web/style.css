@@ -247,10 +247,14 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
   background: color-mix(in srgb, var(--q) 72%, transparent); border: .06em solid var(--q); box-shadow: none; opacity: 1; transition: none;
 }
 .shudan-vertex[class*='shudan-heat_'] .shudan-heatlabel { font-size: .36em; font-weight: 700; line-height: 1.05; opacity: 1; color: #fff; text-shadow: 0 0 .25em #000, 0 0 .1em #000; overflow: visible; }
-/* coup joué ensuite : double anneau */
+/* coup joué ensuite : une pierre de sa couleur, cerclée de la couleur de qualité */
 .shudan-vertex[class*='shudan-heat_1'] .shudan-heatlabel { font-size: .31em; }
 .shudan-vertex.shudan-heat_1 .shudan-heatlabel { font-size: .36em; }
-.shudan-vertex[class*='shudan-heat_1']:not(.shudan-heat_1) .shudan-heat { border-width: .05em; border-color: #fff; outline: .06em solid #000; }
+.shudan-vertex .shudan-ghost { display: none; }
+.shudan-vertex[class*='shudan-heat_1']:not(.shudan-heat_1) .shudan-heat { margin: 0; width: 100%; height: 100%; border-width: .11em; background: center / 100% 100% no-repeat; }
+.shudan-vertex[class*='shudan-heat_1']:not(.shudan-heat_1).shudan-ghost_1 .shudan-heat { background-image: url('./stone-black.png'); }
+.shudan-vertex[class*='shudan-heat_1']:not(.shudan-heat_1).shudan-ghost_-1 .shudan-heat { background-image: url('./stone-white.svg'); }
+.shudan-vertex[class*='shudan-heat_1']:not(.shudan-heat_1).shudan-ghost_-1 .shudan-heatlabel { color: #111; text-shadow: none; }
 /* dernier coup : étiquette au coin de la pierre */
 .shudan-vertex[class*='shudan-heat_2']:not(.shudan-heat_2) .shudan-heat { display: none; }
 .shudan-vertex[class*='shudan-heat_2']:not(.shudan-heat_2) .shudan-heatlabel { left: 92%; top: 8%; font-size: .32em; padding: .12em .35em; border-radius: .6em; background: var(--q); text-shadow: none; box-shadow: 0 0 0 .1em #fff; }
@@ -260,6 +264,8 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .shudan-vertex[class*='shudan-heat_'] .shudan-paint { display: none; }
 /* suite prévue, au survol d'un coup candidat */
 .shudan-vertex:not(.shudan-sign_0).shudan-dimmed .shudan-stone { opacity: .82; }
+/* mode essai : pierre au survol */
+.goban-box.essai .shudan-vertex.shudan-dimmed .shudan-stone { opacity: .6; }
 
 /* ----- réglages ----- */
 .overlay { position: fixed; inset: 0; z-index: 20; background: #000a; display: flex; align-items: center; justify-content: center; padding: 1.5rem; }

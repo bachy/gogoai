@@ -482,6 +482,15 @@ function Board({ view }: { view: ViewState }) {
     return { signMap, markers, stones };
   }, [view, hover]);
 
+  // mode essai : la pierre qu'un clic poserait, en transparence
+  const trial = useMemo(() => {
+    const v = view.essai && hover ? hover.split(',').map(Number) as Vertex : null;
+    if (!v || view.signMap[v[1]]?.[v[0]] !== 0) return null;
+    const signMap = view.signMap.map((r) => [...r]);
+    signMap[v[1]][v[0]] = signOf(view.toPlay) as Sign;
+    return { signMap, v };
+  }, [view, hover]);
+
   // avis de KataGo. Codes lus par style.css : unité = qualité (9 meilleur, 0 inconnue), +10 coup joué ensuite, +20 dernier coup
   const heatMap = useMemo(() => {
     if (!view.show.ai || !ai || preview) return undefined;
@@ -495,6 +504,13 @@ function Board({ view }: { view: ViewState }) {
       put(p.v, 10 + (best ? 9 : p.loss === null ? 0 : quality(p.loss)), t('board.played') + (p.loss === null ? '' : `\n${fmtLoss(p.loss)}`));
     }
     if (ai.last && quality(ai.last.loss) >= 4) put(ai.last.v, 20 + quality(ai.last.loss), fmtLoss(ai.last.loss));
+    if (trial) m[trial.v[1]][trial.v[0]] = null;   // la pierre survolée remplace l'étiquette
+    return m;
+  }, [view, preview, trial]);
+  // coup joué ensuite : sa couleur, lue par style.css
+  const playedMap = useMemo(() => {
+    const m = grid<{ sign: Sign } | null>(null), p = view.show.ai && !preview ? ai?.played : null;
+    if (p) m[p.v[1]][p.v[0]] = { sign: signOf(view.toPlay) as Sign };
     return m;
   }, [view, preview]);
 
@@ -524,9 +540,10 @@ function Board({ view }: { view: ViewState }) {
         maxVertexSize={120}
         showCoordinates
         style={COORDS_BOTTOM_LEFT}
-        signMap={preview?.signMap ?? view.signMap}
+        signMap={preview?.signMap ?? trial?.signMap ?? view.signMap}
         markerMap={preview?.markers ?? markerMap}
-        dimmedVertices={preview?.stones}
+        dimmedVertices={preview?.stones ?? (trial ? [trial.v] : undefined)}
+        ghostStoneMap={playedMap}
         heatMap={heatMap}
         paintMap={paintMap}
         onVertexMouseEnter={(_e, v) => setHover(String(v))}
