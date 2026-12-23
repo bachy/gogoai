@@ -99,6 +99,14 @@ npm run typecheck
   ([Joseki Explorer](https://online-go.com/joseki)) : coups reconnus et leur catégorie (idéal, bon, erreur, piège),
   premier coup hors base, suites proposées, commentaire de la base. Tenuki compris, les huit orientations d'un coin
   sont reconnues. Réponses de la base en cache dans `data/oje/`.
+- **Un coach qui a des idées** (réglage « Créativité du coach ») : *classique*, il explique les coups de KataGo ;
+  *inventif* (par défaut), il part de ses propres idées, les teste en silence, puis montre la plus parlante ; *audacieux*,
+  il en teste plus et accepte qu'elles coûtent jusqu'à 5 points environ. Le coût est toujours annoncé. Dans l'arbre, ses
+  idées portent une étoile et sont en violet. « Montre-moi autre chose » demande une autre idée, quel que soit le réglage.
+- **Style** : chaque coach peut avoir ses goûts (bâtisseur, attaquant, léger). Avec deux styles différents, `@tous` donne
+  deux points de vue sur la même position.
+- **Coups surprenants** : « y a-t-il un beau coup dans cette partie ? » Le coach cherche les coups que le réseau juge peu
+  naturels au premier regard, mais que la recherche trouve bons (10 à 40 s).
 - **Échelles et formes**, calculées exactement, sans IA : le coach lit une échelle coup par coup (suite, casse-échelle,
   fuite par capture ; pas les filets) et nomme les formes d'un groupe : espaces d'œil (trois en ligne, carré de quatre,
   cinq massif, six du lapin…) avec leur point vital, vrais et faux yeux, points de coupe, triangles vides.
@@ -130,6 +138,7 @@ Navigateur (Preact + Shudan) ──WebSocket /ws──┐
                ├─ memory.ts    mémoire du joueur (data/player-memory.md)
                ├─ tools.ts     outils du coach (réponses courtes, en anglais) ; `game` + `at_move` : lecture
                │               d'une autre partie sans toucher au goban
+               ├─ ideas.ts     bilan d'une idée essayée en silence, coups surprenants
                ├─ joseki.ts    base de joseki d'OGS : séquence d'un coin, orientations, cache data/oje/
                ├─ shapes.ts    échelles, espaces d'œil, faux yeux, coupes, triangles vides
                ├─ mcp.ts       serveur MCP HTTP intégré (/mcp, jeton Bearer)
@@ -142,7 +151,8 @@ Navigateur (Preact + Shudan) ──WebSocket /ws──┐
 Le processus `claude` est isolé de la configuration de l'utilisateur :
 `--setting-sources ''` (ni CLAUDE.md, ni hooks, ni plugins), `--tools ''` (aucun outil intégré),
 `--strict-mcp-config` + seulement `mcp__goban__*`, `--permission-mode dontAsk`, dossier de travail vide
-`data/claude-cwd/`. Prompt du coach : `prompts/coach.md`.
+`data/claude-cwd/`. Prompt du coach : `prompts/coach.md`, plus `prompts/creative.md` hors du mode classique
+(`{{#classic}}…{{/classic}}` et `{{#creative}}…{{/creative}}` : passages propres à un mode).
 
 Vibe tourne avec un `VIBE_HOME` dédié, `data/vibe-home/`, réécrit à chaque démarrage (le jeton MCP change) :
 seul le serveur MCP `goban` y est déclaré, ta config `~/.vibe` n'est pas lue. L'authentification passe par le
@@ -175,11 +185,14 @@ désigné par `GOGOAI_CONFIG` (instance de test). `GOGOAI_NO_LIBRARY=1` coupe le
 | `language` | en | langue de l'interface et des coaches |
 | `ogsUser` / `ogsId` | vides | joueur OGS (l'id est trouvé quand on enregistre le pseudo dans l'interface) |
 | `player.level` / `player.focus` | vides | niveau et thèmes à travailler, donnés au coach |
+| `player.creativity` | inventive | `classic`, `inventive` ou `bold` |
+| `claude.style` / `vibe.style` | free | goûts du coach : `free`, `builder`, `attacker` ou `light` |
 | `port` | 8787 | port local du serveur |
 | `katago.bin` / `katago.config` | `katago` / `katago/analysis.cfg` | programme et configuration |
 | `katago.model` | `katago/b18.bin.gz` | réseau |
 | `katago.fullVisits` | 100 | visites par tour, analyse de fond |
 | `katago.pointVisits` | 500 | visites, analyse ponctuelle (≈ 8 s) |
+| `katago.tryVisits` | 120 | visites par coup, essais silencieux du coach |
 | `katago.demoVisits` / `demoSeconds` | 120 / 45 | démonstration de statut : visites par position, durée maximale |
 | `library.size` | 19 | analyse de fond : taille de goban retenue |
 | `library.pollMinutes` | 10 | relevé des nouvelles parties OGS (0 : jamais) |

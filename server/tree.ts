@@ -21,6 +21,7 @@ export interface Rev {
   title?: string;
   titleBy?: Owner;
   owner: Owner;
+  idea?: boolean;              // idée du coach, pas un coup de KataGo
   nextChild: number;
 }
 

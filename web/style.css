@@ -175,6 +175,7 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .tree svg { position: absolute; left: 0; top: 0; pointer-events: none; }
 .tree svg path { fill: none; stroke: #6b6558; stroke-width: 2; stroke-linejoin: round; }
 .tree svg path.coach { stroke: #5b8fc4; } .tree svg path.user { stroke: var(--good); }
+.tree svg path.idea { stroke: #b58ae0; }
 .tree svg path.on { stroke: var(--accent); stroke-width: 3; }
 .tree .node, .tree .tag { position: absolute; transform: translate(-50%, -50%); text-align: center; line-height: 1; }
 .tree .node { width: 36px; height: 19px; padding: 0; border-radius: 10px; font-size: .76rem; font-weight: 600; }
@@ -186,12 +187,13 @@ input, textarea { font: inherit; color: var(--ink); background: var(--raised); }
 .tree .node.here { box-shadow: 0 0 0 3px var(--accent); }
 .tree .tag { padding: .1rem .3rem; border: none; border-radius: 4px; font-size: .74rem; font-weight: 700; color: #10151b; background: #7fb0e0; }
 .tree .tag.user { background: var(--good); }
+.tree .tag.idea { background: #c9a5ee; white-space: nowrap; }
 .tree .gutter { position: sticky; left: 0; z-index: 1; background: var(--panel); border-right: 1px solid var(--line); color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right; }
 .tree .gutter div { padding-right: .4rem; }
 .tree .gutter .key { color: var(--bad); font-weight: 700; }
 .tree .gutter .here { background: #4a3920; color: var(--ink); font-weight: 700; }
 .tree .detail { flex: none; padding: .5rem .6rem; border-top: 1px solid var(--line); font-size: .88rem; }
-.tree .detail b.coach { color: #7fb0e0; } .tree .detail b.user { color: var(--good); }
+.tree .detail b.coach { color: #7fb0e0; } .tree .detail b.user { color: var(--good); } .tree .detail b.idea { color: #c9a5ee; }
 .tree .detail .loss { color: var(--bad); }
 .tree .detail .acts { display: flex; gap: .3rem; margin-top: .4rem; }
 .tree .detail .acts button { font-size: .8rem; padding: .15rem .5rem; }

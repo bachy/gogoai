@@ -120,9 +120,10 @@ export class Session extends EventEmitter {
 
   /**
    * Joue des coups en variante, couleurs alternées, et les range dans l'arbre.
+   * idea : idée du coach ; elle a sa propre branche, pour ne pas étiqueter ce qui précède.
    * from : 'game' (défaut : la position de partie dont part l'affichage), 'shown', ou une position.
    */
-  playVariation(points: (Vertex | null)[], owner: Owner, opts: { from?: 'game' | 'shown' | Pos; firstColor?: Color } = {}) {
+  playVariation(points: (Vertex | null)[], owner: Owner, opts: { from?: 'game' | 'shown' | Pos; firstColor?: Color; idea?: boolean } = {}) {
     this.requireGame();
     const from = opts.from ?? 'game';
     const start: Pos = typeof from === 'object' ? from : from === 'shown' || this.cur.step === 0 ? this.cur : { n: this.n, rev: null, step: 0 };
@@ -140,7 +141,10 @@ export class Session extends EventEmitter {
       board = r.board;
       toPlay = other(toPlay);
     }
-    const end = this.tree.add(start, added, owner);
+    const known = new Set(this.tree.revs);
+    const end = this.tree.add(start, added, owner, { child: opts.idea });
+    const r = this.tree.need(end.rev!);
+    if (opts.idea && !known.has(r)) r.idea = true;   // une suite déjà dans l'arbre garde son origine
     this.tree.save();
     this.moveTo(end);
     return { added, captured };
@@ -284,7 +288,7 @@ export class Session extends EventEmitter {
       n: this.n,
       cursor: r ? { rev: r.id, step, end: this.tree.end(r), owner: this.tree.holder(r.id, step).owner, canUndo: this.canUndo() } : null,
       tree: this.tree.ordered().map((x) => ({
-        id: x.id, parent: x.parent, depth: depth(x.parent), n: x.n, at: x.at, owner: x.owner, title: x.title,
+        id: x.id, parent: x.parent, depth: depth(x.parent), n: x.n, at: x.at, owner: x.owner, title: x.title, idea: x.idea,
         start: !x.parent && (!x.moves.length || !!x.marks[0]?.length || this.tree.children(x.id).some((c) => c.at === 0)),
         moves: x.moves.map((m) => ({ color: m.color, p: toGtp(m.v, g.size) })),
       })),

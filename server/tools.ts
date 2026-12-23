@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { type Color, type Vertex, colorName, fmtLead, fromGtp, other, sameV, signOf, toGtp } from '../shared/coords.js';
 import type { MarkerType } from '../shared/protocol.js';
-import { type Game, type Move, parseSgf, signToChar } from './game.js';
+import { type Game, type Move, parseSgf, play, signToChar } from './game.js';
 import { buildQuery, type KataGo, type KResponse } from './katago.js';
 import type { AnalysisStore, GameAnalysis } from './analysis.js';
 import { fmtMoment, keyMoments, moveStats, summarizePlayer } from './stats.js';
@@ -17,6 +17,7 @@ import { userName } from './prompt.js';
 import { t } from '../shared/i18n.js';
 import { categoryName, CORNERS, type Corner, inCorner, type JosekiExplorer } from './joseki.js';
 import { analyzeShape, readLadder } from './shapes.js';
+import { ideaReport, SURPRISE, surprises, type Surprise } from './ideas.js';
 
 export interface ToolDef {
   name: string;
@@ -24,6 +25,9 @@ export interface ToolDef {
   shape: z.ZodRawShape;
   run: (args: any) => Promise<string>;
 }
+
+/** Essais silencieux par réponse : borne l'attente et la consommation. */
+const MAX_TRIES = 10;
 
 const liberties = (n: number) => `${n} libert${n === 1 ? 'y' : 'ies'}`;
 const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -42,6 +46,14 @@ export class Coach {
     private memory: PlayerMemory | null = null,
   ) {}
 
+  /** Essais encore permis dans la réponse en cours ; objet partagé avec les coaches hors écran. */
+  private budget = { left: MAX_TRIES };
+  /** Avis immédiat du réseau, coup par coup, pour la partie `game`. */
+  private policies: { game: Game; turns: Promise<number[][]> } | null = null;
+
+  /** Une nouvelle réponse commence. */
+  newTurn() { this.budget.left = MAX_TRIES; }
+
   /** Coach lié à une partie qui n'est pas affichée (outils en lecture, paramètre `game`), gardé quelques minutes. */
   private headless = new Map<string, { coach: Coach; at: number }>();
 
@@ -57,6 +69,7 @@ export class Coach {
       const a = this.store.peek(g, this.cfg.katago.fullVisits, false);
       if (a) { s.analysis = a; s.analysisProgress = this.store.progress(a); }
       h = { coach: new Coach(this.cfg, s, this.kata, this.store, this.ogs, this.josekiDb, this.library, this.memory), at: now };
+      h.coach.budget = this.budget;
       this.headless.set(id, h);
     }
     h.at = now;
@@ -261,13 +274,14 @@ export class Coach {
           extend: z.boolean().optional(),
           from: z.string().optional().describe('starting reference: "V2.1" or a move number'),
           first_color: z.enum(['B', 'W']).optional().describe('force the color of the first move (B=Black, W=White)'),
+          idea: z.boolean().optional().describe('true when the sequence is your own idea and not the move KataGo prefers: the tree shows it with a star'),
         },
-        run: async ({ moves, title, extend, from, first_color }) => {
+        run: async ({ moves, title, extend, from, first_color, idea }) => {
           const g = this.g();
           const pts = moves.map((c: string) => fromGtp(c, g.size));
           const start = from ? this.s.tree.parse(from) : extend ? 'shown' : 'game';
           if (typeof start === 'object' && start.n > this.s.total) throw new Error(`the game ends at move ${this.s.total}`);
-          const { added, captured } = this.s.playVariation(pts, 'coach', { from: start, firstColor: first_color });
+          const { added, captured } = this.s.playVariation(pts, 'coach', { from: start, firstColor: first_color, idea });
           if (title) this.s.renameRev(this.s.cur.rev!, title, 'coach');
           this.shown();
           const cap = captured.length ? ` · captures ${captured.length} (${captured.slice(0, 6).map((v) => this.gtp(v)).join(' ')})` : '';
@@ -333,6 +347,25 @@ export class Coach {
           const verdict = loss < 1 ? 'as good as the best' : loss < 3 ? 'fine' : loss < 8 ? 'mistake' : 'big mistake';
           return `${point} (${colorName(toPlay)}): ${fmtLead(-Math.max(0, loss))} vs ${best.move} · ${verdict} · expected answer ${reply?.move ?? '?'} · line ${reply?.pv.slice(0, 6).join(' ') ?? ''}`;
         },
+      },
+      {
+        name: 'try_line',
+        description: `Tests a sequence of moves WITHOUT showing or saving anything: ${user}'s board does not move. Gives the points lost by each move, so you see where an idea breaks and whether it only works because the opponent answers badly. Use it to test your own ideas, change the order of moves or add an exchange first. Quick estimate: check with evaluate_move before showing. At most ${MAX_TRIES} per answer.`,
+        shape: {
+          moves: z.array(z.string()).min(1).max(12).describe('alternating colors, "pass" allowed (to see what a move gains if it is ignored), e.g. ["K10","L11","K12"]'),
+          from: z.string().optional().describe('starting position: "V2.1" or a move number (default: the shown position)'),
+          first_color: z.enum(['B', 'W']).optional().describe('color of the first move, if it is not the player to move'),
+        },
+        run: async ({ moves, from, first_color }) => this.tryLine(moves, from, first_color),
+      },
+      {
+        name: 'surprising_moves',
+        description: "Strong moves of the open game that do not look natural: the network hardly considers them at first sight, the search finds them good. Says whether they were played. Gives the move, not the idea behind it: finding it is your job. Needs the background analysis. Quick estimate: check with evaluate_move before showing. Slow: 10 to 40 s.",
+        shape: {
+          n: z.number().int().min(1).max(5).optional().describe('number of moves (default 3)'),
+          side: z.enum(['user', 'opponent', 'both']).optional().describe('whose turns to look at (default both)'),
+        },
+        run: async ({ n, side }) => this.surprising(n ?? 3, side ?? 'both'),
       },
       {
         name: 'sente_value',
@@ -439,9 +472,9 @@ export class Coach {
       },
       {
         name: 'remember',
-        description: `Adds a line to the player memory, shared by all conversations. Only an established finding (checked over several games or confirmed by ${user}), with its examples as full references ("CoenLoss ${t('ref.move')} 37"). One short line per finding.`,
+        description: `Adds a line to the player memory, shared by all conversations. Only an established finding (checked over several games or confirmed by ${user}), with its examples as full references ("CoenLoss ${t('ref.move')} 37"). One short line per finding. Section idea: an inventive idea ${user} liked, or found themselves.`,
         shape: {
-          section: z.enum(Object.keys(SECTIONS) as [Section, ...Section[]]).describe('weakness, progress, work (what was worked on together) or other'),
+          section: z.enum(Object.keys(SECTIONS) as [Section, ...Section[]]).describe('weakness, progress, work (what was worked on together), idea (ideas they liked or found) or other'),
           text: z.string().min(5).max(400),
         },
         run: async ({ section, text }) => {
@@ -474,6 +507,66 @@ export class Coach {
       },
     ];
     return this.withOffscreen(list);
+  }
+
+  // ---------- idées du coach ----------
+
+  private async tryLine(points: string[], from?: string, first?: Color): Promise<string> {
+    if (this.budget.left <= 0) return `no more tries in this answer (${MAX_TRIES} at most): conclude with what you have`;
+    const g = this.g();
+    const start = from ? this.s.tree.parse(from) : this.s.cur;
+    if (start.n > this.s.total) throw new Error(`the game ends at move ${this.s.total}`);
+    const base = this.s.position(start);
+    let board = base.board, color = first ?? base.toPlay;
+    const line: Move[] = [];
+    for (const p of points) {
+      const v = fromGtp(p, g.size);
+      try { board = play(board, color, v).board; }
+      catch (e: any) { throw new Error(`move ${line.length + 1} (${colorName(color)} ${p}): ${e.message}`); }
+      line.push({ color, v });
+      color = other(color);
+    }
+    this.budget.left--;
+    const n0 = base.moves.length;
+    const turns = Array.from({ length: line.length + 1 }, (_, i) => n0 + i);
+    const res = await this.kata.run(buildQuery({ ...g, moves: [...base.moves, ...line] }, { maxVisits: this.cfg.katago.tryVisits, analyzeTurns: turns, priority: 10 }));
+    const infos = res.map((r) => ({
+      lead: r.rootInfo.scoreLead,
+      best: r.moveInfos.slice().sort((a, b) => a.order - b.order)[0],
+    }));
+    return `${ideaReport(line, infos, g.size, base.toPlay)}\n(not shown, not saved; tries left in this answer: ${this.budget.left})`;
+  }
+
+  private async surprising(n: number, side: 'user' | 'opponent' | 'both'): Promise<string> {
+    const g = this.g(), a = this.fullAnalysis();
+    if (!a || this.store.progress(a) < 1) return `the background analysis of this game is not finished (${Math.round(this.s.analysisProgress * 100)}%)`;
+    if (side !== 'both' && !g.userColor) return 'the user is not playing in this game: use side "both"';
+    const color = side === 'both' ? null : side === 'user' ? g.userColor! : other(g.userColor!);
+    if (this.policies?.game !== g) {
+      // une visite par coup : quelques secondes pour une partie entière
+      const turns = this.kata.run(buildQuery(g, { maxVisits: 1, analyzeTurns: g.moves.map((_, i) => i), includePolicy: true, priority: 10 }))
+        .then((rs) => rs.map((r) => r.policy ?? []));
+      this.policies = { game: g, turns };
+      turns.catch(() => { this.policies = null; });
+    }
+    const found = surprises(g, a, await this.policies.turns, color).slice(0, n + 2);
+    // l'analyse de fond a peu de visites : chaque trouvaille est revue avec davantage (assez pour trier, pas pour conclure)
+    const checked = await Promise.all(found.map(async (x): Promise<Surprise | null> => {
+      const maxVisits = Math.min(this.cfg.katago.pointVisits, 250);
+      const r = await this.kata.one(buildQuery({ ...g, moves: g.moves.slice(0, x.n) }, { maxVisits, priority: 10 }));
+      const best = r.moveInfos.sort((p, q) => p.order - q.order)[0];
+      const c = r.moveInfos.find((m) => m.move === x.move);
+      if (!best || !c || c.visits < SURPRISE.minShare * r.rootInfo.visits) return null;
+      const loss = Math.max(0, (best.scoreLead - c.scoreLead) * signOf(x.color));
+      return loss <= SURPRISE.maxLoss ? { ...x, loss, best: best.move, pv: c.pv.slice(0, 6) } : null;
+    }));
+    const ok = checked.filter((x) => x !== null).slice(0, n);
+    if (!ok.length) return 'no surprising move that holds up in this game';
+    return ok.map((x) => {
+      const next = g.moves[x.n];
+      const played = x.played ? 'PLAYED in the game' : `played instead: ${this.gtp(next.v)}`;
+      return `after move ${x.n}, ${this.who(x.color)} to play: ${x.move} · first-sight probability ${(x.prior * 100).toFixed(1)}% · ${x.best === x.move ? 'best move' : `${fmtLead(-x.loss)} vs ${x.best}`} · ${played} · line ${x.pv.join(' ')}`;
+    }).join('\n');
   }
 
   // ---------- joseki, échelle, forme ----------
@@ -572,7 +665,7 @@ export class Coach {
   private fmtRev(r: Rev): string {
     const s = this.s;
     const moves = r.moves.length ? `${r.at ? `after ${r.parent}.${r.at} ` : ''}${s.fmtMoves(r.moves)}` : 'annotated position';
-    return `${r.id}${r.title ? ` "${r.title}"` : ''} (${r.owner === 'user' ? userName(this.cfg) : 'coach'}) ${moves}`;
+    return `${r.id}${r.title ? ` "${r.title}"` : ''} (${r.owner === 'user' ? userName(this.cfg) : r.idea ? 'idea of a coach' : 'coach'}) ${moves}`;
   }
 
   private async demonstrate(point: string, max: number): Promise<string> {
@@ -685,12 +778,12 @@ export class Coach {
   }
 
   /** Outils de lecture utilisables sur une autre partie sans toucher au goban de l'utilisateur (paramètres game, at_move). */
-  private static OFFSCREEN = new Set(['key_moments', 'position_text', 'analyze', 'evaluate_move', 'sente_value', 'group_status', 'liberties', 'joseki', 'ladder', 'shape']);
+  private static OFFSCREEN = new Set(['key_moments', 'surprising_moves', 'position_text', 'analyze', 'evaluate_move', 'try_line', 'sente_value', 'group_status', 'liberties', 'joseki', 'ladder', 'shape']);
 
   private withOffscreen(list: ToolDef[]): ToolDef[] {
     return list.map((tool) => {
       if (!Coach.OFFSCREEN.has(tool.name)) return tool;
-      const positional = tool.name !== 'key_moments';
+      const positional = tool.name !== 'key_moments' && tool.name !== 'surprising_moves';
       return {
         ...tool,
         description: tool.description + ` With \`game\` (label or id)${positional ? ' and `at_move`' : ''}: reads that game${positional ? ' after that move' : ''} without changing the user's board.`,

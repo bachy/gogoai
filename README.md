@@ -11,6 +11,8 @@ coach gives is verified with [KataGo](https://github.com/lightvector/KataGo), al
 
 - **One moment at a time.** The coach shows a position, marks the stones it talks about, plays the better move and
   explains it in plain words, for your level.
+- **Ideas of its own.** The coach starts from its own ideas, tests them silently with KataGo, and shows the clearest one
+  with its cost in points. A setting goes from *classic* (explains KataGo's moves) to *bold*.
 - **No made-up readings.** Go is easy to get wrong for an LLM, so the coach has tools: KataGo analysis, group status,
   sente value, exact ladder reading, eye shapes and false eyes, and the OGS joseki database.
 - **Your OGS games, analysed in the background.** Enter your username: games are listed, downloaded and analysed one
@@ -52,7 +54,7 @@ On first launch the settings open: enter your OGS username and check that KataGo
 
 ## Settings
 
-Everything is behind the ⚙ button: language, OGS account, automatic analysis of new and of old games, your level and what you want to work on, KataGo program,
+Everything is behind the ⚙ button: language, OGS account, automatic analysis of new and of old games, your level and what you want to work on, how creative the coach is, KataGo program,
 network and number of visits, coach and models.
 
 ![The settings panel](docs/settings.webp)
@@ -86,7 +88,8 @@ cards. On a recent GPU, setting `useFP16` to `auto` makes it faster.
 | **Territory** | who controls what; a square on a stone means it is dead |
 
 Some questions to try: "why is this group dead?", "where did I leave the joseki?", "if they ignore this move, how much do
-I gain?", "which mistake do I repeat most in my last ten games?"
+I gain?", "which mistake do I repeat most in my last ten games?",
+"show me something else", "is there a beautiful move in this game?"
 
 KataGo's status and variations are strong estimates, not proofs. When a line contradicts the estimate, the coach is told
 so and says it.

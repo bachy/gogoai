@@ -36,7 +36,7 @@ export function TreePanel({ view, send }: { view: ViewState; send: (m: ClientMsg
     const d = p.lane === r.lane ? `M${x0},${y0}V${y1}`
       : r.row === p.row && r.lane === p.lane + 1 ? `M${x0},${y0}H${x1}`
       : `M${x0},${y0}V${mid}H${x1}V${y1}`;
-    return { i, d, cls: (r.rev?.owner ?? '') + (path.has(i) ? ' on' : '') };
+    return { i, d, cls: (r.rev?.owner ?? '') + (r.rev?.idea ? ' idea' : '') + (path.has(i) ? ' on' : '') };
   }).filter((e) => e !== null);
   edges.sort((a, b) => +path.has(a.i) - +path.has(b.i)); // le chemin affiché par-dessus
 
@@ -58,9 +58,9 @@ export function TreePanel({ view, send }: { view: ViewState; send: (m: ClientMsg
             </button>
           ))}
           {nodes.filter((r) => r.first).map((r) => (
-            <button key={`t${r.rev!.id}`} class={`tag ${r.rev!.owner}`} title={r.rev!.title}
+            <button key={`t${r.rev!.id}`} class={`tag ${r.rev!.owner}${r.rev!.idea ? ' idea' : ''}`} title={r.rev!.idea ? `${t('tree.idea')}${r.rev!.title ? ` · ${r.rev!.title}` : ''}` : r.rev!.title}
               style={{ left: `${x(r.lane)}px`, top: `${y(r.row - 1)}px` }}
-              onClick={() => send({ type: 'show', ref: r.ref })}>{r.rev!.id}</button>
+              onClick={() => send({ type: 'show', ref: r.ref })}>{r.rev!.idea && '★ '}{r.rev!.id}</button>
           ))}
           <div class="gutter" style={{ width: `${GUTTER}px` }}>
             {Array.from({ length: rows }, (_, n) => (
@@ -87,7 +87,8 @@ function Detail({ r, view, send }: { r: RevView; view: ViewState; send: (m: Clie
   };
   return (
     <div class="detail">
-      <b class={r.owner}>{r.id}</b> {r.title ?? (t(r.owner === 'user' ? 'trial' : 'tree.coachVariation'))}
+      <b class={r.owner + (r.idea ? ' idea' : '')}>{r.idea && '★ '}{r.id}</b> {r.title ?? t(r.idea ? 'tree.idea' : r.owner === 'user' ? 'trial' : 'tree.coachVariation')}
+      {r.idea && r.title && <span class="muted"> · {t('tree.idea')}</span>}
       <div class="acts"><button onClick={rename}>{t('tree.rename')}</button><button onClick={remove}>{t('tree.remove')}</button></div>
     </div>
   );

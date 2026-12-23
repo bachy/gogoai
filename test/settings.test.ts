@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import en from '../shared/locales/en.js';
 import { getLang, isLang, LOCALES, resultText, setLang, shortDate, t } from '../shared/i18n.js';
-import { FIELDS } from '../shared/settings.js';
+import { CREATIVITY, type Creativity, FIELDS, type Style } from '../shared/settings.js';
 import { loadConfig } from '../server/config.js';
-import { fill } from '../server/prompt.js';
+import { coachPrompt, fill } from '../server/prompt.js';
 import { needsRestart, saveSettings, settingValues } from '../server/settings.js';
 
 afterEach(() => setLang('en'));
@@ -69,13 +69,30 @@ describe('réglages', () => {
 });
 
 describe('consignes du coach', () => {
-  const files = ['coach.md', 'coach-vibe.md'].map((f) => readFileSync(`prompts/${f}`, 'utf8'));
+  const files = ['coach.md', 'coach-vibe.md', 'creative.md'].map((f) => readFileSync(`prompts/${f}`, 'utf8'));
   it('remplies d\'après les réglages, sans balise oubliée', () => {
     for (const f of files) {
-      const p = fill(f, { ogsUser: 'someone', language: 'fr', player: { level: '12 kyu', focus: 'false eyes\n\nreal sente' } });
+      const p = fill(f, { ogsUser: 'someone', language: 'fr', player: { level: '12 kyu', focus: 'false eyes\n\nreal sente', creativity: 'inventive' } });
       expect(p).not.toContain('{{');
       if (f === files[0]) { expect(p).toContain('around 12 kyu. You speak French'); expect(p).toContain('1. false eyes\n2. real sente'); expect(p).toContain('CoenLoss coup 37'); }
     }
-    expect(fill(files[0], { ogsUser: '', language: 'en', player: { level: '', focus: '' } })).not.toContain('Priority topics');
+    expect(fill(files[0], { ogsUser: '', language: 'en', player: { level: '', focus: '', creativity: 'classic' } })).not.toContain('Priority topics');
+  });
+  it('créativité et style : classique sans mode inventif, chaque coach a son goût', () => {
+    const base = loadConfig();
+    const make = (creativity: Creativity, style: Style = 'free') => coachPrompt({ ...base, player: { ...base.player, creativity }, claude: { ...base.claude, style } }, 'claude', '');
+    const [classic, inventive, bold] = CREATIVITY.map((c) => make(c));
+    for (const p of [classic, inventive, bold]) { expect(p).not.toMatch(/\{\{|\}\}/); expect(p).toContain('Show me something else'); }
+    expect(classic).toContain('You explain.');
+    expect(classic).not.toContain('Your own ideas');
+    expect(inventive).toContain('Test 2 ideas');
+    expect(inventive).not.toContain('do not mention it unless asked');
+    expect(bold).toContain('Test 3 or 4 ideas, costing');
+    expect(inventive).not.toContain('Your taste');
+    expect(make('classic', 'attacker')).toContain('You are an **attacker**');
+    expect(coachPrompt({ ...base, claude: { ...base.claude, style: 'builder' }, vibe: { ...base.vibe, style: 'free' } }, 'vibe', '')).not.toContain('Your taste');
+  });
+  it('les choix des réglages ont un nom traduit', () => {
+    for (const f of FIELDS.filter((x) => x.kind === 'choice' && x.choices![0][1].includes('.'))) for (const [, k] of f.choices!) expect(en).toHaveProperty([k]);
   });
 });

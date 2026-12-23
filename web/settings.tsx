@@ -68,7 +68,7 @@ function Row({ f, value, error, onChange }: { f: Field; value: SettingValue; err
         <input {...common} type="checkbox" checked={value === true} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
       ) : f.kind === 'choice' ? (
         <select {...common} value={shown} onChange={(e) => onChange(text(e))}>
-          {f.choices!.map(([v, name]) => <option value={v}>{name}</option>)}
+          {f.choices!.map(([v, name]) => <option value={v}>{hasKey(name) ? t(name) : name}</option>)}
         </select>
       ) : f.kind === 'lines' ? (
         <textarea {...common} rows={3} value={shown} onInput={(e) => onChange(text(e))} />

@@ -44,6 +44,7 @@ export interface RevView {
   moves: { color: Color; p: string }[];
   start: boolean;                 // son point de départ est une position à part (annotée)
   owner: Owner; title?: string;
+  idea?: boolean;                 // idée du coach, à distinguer des coups de KataGo
 }
 
 export interface GameItem {

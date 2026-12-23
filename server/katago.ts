@@ -12,6 +12,7 @@ export interface KRootInfo { scoreLead: number; winrate: number; visits: number;
 export interface KResponse {
   id: string; turnNumber: number; isDuringSearch?: boolean;
   moveInfos: KMoveInfo[]; rootInfo: KRootInfo; ownership?: number[];
+  policy?: number[];   // avis du réseau au premier regard, par intersection puis passe ; -1 : illégal
   error?: string; warning?: string; field?: string;
 }
 
@@ -23,6 +24,7 @@ export interface Query {
   analyzeTurns?: number[];
   maxVisits: number;
   includeOwnership?: boolean;
+  includePolicy?: boolean;
   priority?: number;
   includeMovesOwnership?: boolean;
   allowMoves?: { player: Color; moves: string[]; untilDepth: number }[];

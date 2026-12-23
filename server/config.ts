@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { relative, resolve } from 'node:path';
+import type { Creativity, Style } from '../shared/settings.js';
 import { DEFAULT_LANG, isLang, type Lang } from '../shared/i18n.js';
 
 export const ROOT = resolve(import.meta.dirname, '..');
@@ -13,6 +14,7 @@ const defaults = {
   player: {
     level: '',                      // « 12 kyu » : le coach adapte ses explications
     focus: '',                      // thèmes à travailler, un par ligne
+    creativity: 'inventive' as Creativity,   // le coach part-il de ses propres idées ? (prompts/creative.md)
   },
   katago: {
     bin: 'katago',
@@ -21,6 +23,7 @@ const defaults = {
     fullVisits: 100,   // analyse de fond, par tour
     pointVisits: 500,  // analyse ponctuelle
     boardVisits: 200,  // variantes et territoire affichés sur le goban
+    tryVisits: 120,    // par coup, pour try_line (essais silencieux du coach)
     demoVisits: 120,   // par position, pour demonstrate_status
     demoSeconds: 45,   // au-delà, les suites en cours s'arrêtent là
   },
@@ -28,10 +31,12 @@ const defaults = {
   claude: {
     bin: 'claude',
     model: 'opus',
+    style: 'free' as Style,         // goût du coach au go
   },
   vibe: {
     bin: 'vibe',
     model: 'mistral-5-0-flash',
+    style: 'free' as Style,
     maxTurns: 40,        // appels d'outils compris, par message
     timeLimit: 600,      // secondes par message
   },

@@ -229,6 +229,7 @@ function withContext(text: string): string {
 
 function turn(engine: CoachEngine, at: number, message: string) {
   session.coachRef = undefined;
+  coach.newTurn();
   active = engine;
   broadcast({ type: 'busy', busy: true, who: engine });
   try {

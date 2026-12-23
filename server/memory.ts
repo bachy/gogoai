@@ -2,7 +2,7 @@
 // Le coach y note ce qu'il a établi sur le jeu de l'utilisateur ; l'utilisateur peut le relire et le corriger.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-export const SECTIONS = { weakness: 'Weaknesses', progress: 'Progress', work: 'Worked on together', other: 'Notes' } as const;
+export const SECTIONS = { weakness: 'Weaknesses', progress: 'Progress', work: 'Worked on together', idea: 'Ideas', other: 'Notes' } as const;
 export type Section = keyof typeof SECTIONS;
 
 const HEAD = '# Player memory\n\nNotes from the coaches about your play, shared by all conversations. You can edit this file.\n';
