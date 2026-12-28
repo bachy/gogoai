@@ -48,7 +48,8 @@ bin/gogoai                  # starts the server and opens the window
 ```
 
 On first launch the settings open: enter your OGS username and check that KataGo is found. Then open a game from the
-**Games** tab. When its analysis is finished, the coach starts the review.
+**Games** tab. When its analysis is finished, ask the coach for a review, or turn on **Automatic review** in the
+settings to have it start on its own.
 
 `scripts/install-desktop.sh` adds gogoai to your applications menu. Closing the window stops the server.
 

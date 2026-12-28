@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import en from '../shared/locales/en.js';
 import { getLang, isLang, LOCALES, resultText, setLang, shortDate, t } from '../shared/i18n.js';
 import { CREATIVITY, type Creativity, FIELDS, type Style } from '../shared/settings.js';
-import { loadConfig } from '../server/config.js';
+import { defaults, loadConfig } from '../server/config.js';
 import { coachPrompt, fill } from '../server/prompt.js';
 import { needsRestart, saveSettings, settingValues } from '../server/settings.js';
 
@@ -61,6 +61,11 @@ describe('réglages', () => {
     expect(await saveSettings({ 'library.analyseOld': false, 'library.analyseNew': true }, player)).toEqual({ changed: ['library.analyseOld'] });
     expect(loadConfig().library).toMatchObject({ analyseOld: false, analyseNew: true });
     expect(needsRestart(['library.analyseOld', 'library.analyseNew'])).toBe(false);
+  });
+  it('revue automatique : désactivée par défaut, activable sans redémarrage', async () => {
+    expect(settingValues(defaults).autoReview).toBe(false);
+    expect(await saveSettings({ autoReview: !settingValues().autoReview }, player)).toEqual({ changed: ['autoReview'] });
+    expect(needsRestart(['autoReview'])).toBe(false);
   });
   it('OGS injoignable : le dire, sans rien changer', async () => {
     const r = await saveSettings({ ogsUser: 'someone' }, async () => { throw new Error('offline'); });

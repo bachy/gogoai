@@ -4,7 +4,7 @@ import { LOCALES } from './i18n.js';
 export type FieldKey =
   | 'language' | 'ogsUser' | 'player.level' | 'player.focus' | 'player.creativity' | 'library.pollMinutes' | 'library.analyseNew' | 'library.analyseOld'
   | 'katago.bin' | 'katago.model' | 'katago.config' | 'katago.fullVisits' | 'katago.pointVisits' | 'katago.boardVisits'
-  | 'coach' | 'claude.bin' | 'claude.model' | 'claude.style' | 'vibe.bin' | 'vibe.model' | 'vibe.style';
+  | 'coach' | 'autoReview' | 'claude.bin' | 'claude.model' | 'claude.style' | 'vibe.bin' | 'vibe.model' | 'vibe.style';
 
 /** classic : le coach explique KataGo ; inventive, bold : il part de ses idées, puis les vérifie. */
 export const CREATIVITY = ['classic', 'inventive', 'bold'] as const;
@@ -41,6 +41,7 @@ export const FIELDS: Field[] = [
   { key: 'katago.pointVisits', section: 'katago', kind: 'number', min: 10, max: 100000 },
   { key: 'katago.boardVisits', section: 'katago', kind: 'number', min: 10, max: 100000 },
   { key: 'coach', section: 'coaches', kind: 'choice', choices: [['claude', 'Claude'], ['vibe', 'Vibe']], live: true },
+  { key: 'autoReview', section: 'coaches', kind: 'toggle', live: true },
   { key: 'claude.bin', section: 'coaches', kind: 'command', optional: true, live: true },
   { key: 'claude.model', section: 'coaches', kind: 'text', live: true },
   { key: 'claude.style', section: 'coaches', kind: 'choice', choices: named('style', STYLES), live: true },

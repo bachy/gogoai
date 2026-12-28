@@ -61,8 +61,9 @@ npm run typecheck
 - **Parties** : toutes tes parties OGS, de la plus récente à la plus ancienne, filtrables par adversaire, date
   ou id, ou ouverture d'une autre partie par id/lien. Les moments clés de la partie affichée sont en tête de liste.
   Ouvrir une partie pas encore analysée lance son analyse KataGo (≈ 10 min pour 260 coups, en cache ensuite) ;
-  la courbe d'avance se remplit au fur et à mesure, les moments clés apparaissent à la fin
-  et **le coach commence alors la revue tout seul**, sauf si la conversation sur cette partie a déjà commencé.
+  la courbe d'avance se remplit au fur et à mesure, les moments clés apparaissent à la fin.
+  Demande alors la revue au coach ; avec le réglage **Revue automatique** (désactivé par défaut), il la commence tout
+  seul, sauf si la conversation sur cette partie a déjà commencé.
 - **Analyse de fond de toutes les parties** : KataGo analyse une à une toutes tes parties 19×19 (assez
   longues), des plus récentes aux plus anciennes, ouvertes ou non. Le serveur relève les nouvelles parties OGS au
   démarrage puis toutes les 10 minutes (↻ pour le faire tout de suite) ; une nouvelle partie passe devant les autres,
@@ -198,6 +199,7 @@ désigné par `GOGOAI_CONFIG` (instance de test). `GOGOAI_NO_LIBRARY=1` coupe le
 | `library.pollMinutes` | 10 | relevé des nouvelles parties OGS (0 : jamais) |
 | `library.analyseNew` / `analyseOld` | true / true | analyse de fond des parties arrivées depuis le premier relevé OGS / de celles qui existaient déjà |
 | `coach` | claude | coach par défaut : premier message sans `@`, revue automatique |
+| `autoReview` | false | le coach commence la revue tout seul quand la partie ouverte est analysée |
 | `claude.model` | opus | modèle de Claude |
 | `vibe.model` | mistral-5-0-flash | modèle de Vibe |
 | `vibe.maxTurns` / `timeLimit` | 40 / 600 | par message : tours (appels d'outils compris), secondes |

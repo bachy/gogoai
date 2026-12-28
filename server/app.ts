@@ -183,11 +183,12 @@ function getBridge(engine: CoachEngine): CoachBridge {
 let talkedAbout: unknown = null;       // partie sur laquelle l'utilisateur a déjà écrit depuis son ouverture
 let reviewWaiting: unknown = null;     // partie à commenter dès que le coach aura fini de répondre
 
-/** Lance la revue (coach par défaut), sauf si la conversation de cette partie a déjà commencé. */
+/** Lance la revue (coach par défaut) si le réglage autoReview est actif, sauf si la conversation de cette partie a déjà commencé. */
 function autoReview() {
   const g = session.game;
   const waited = reviewWaiting;
   reviewWaiting = null;
+  if (!cfg.autoReview) return;
   if (!g || !g.userColor || talkedAbout === g || (waited && waited !== g)) return;
   if (chatKey !== g.id || history.length) return;   // seulement dans la conversation, encore vide, de cette partie
   if (active) { reviewWaiting = g; return; }

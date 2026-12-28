@@ -6,7 +6,7 @@ import { DEFAULT_LANG, isLang, type Lang } from '../shared/i18n.js';
 
 export const ROOT = resolve(import.meta.dirname, '..');
 
-const defaults = {
+export const defaults = {
   port: 8787,
   language: DEFAULT_LANG as Lang,   // interface et réponses des coaches
   ogsUser: '',
@@ -28,6 +28,7 @@ const defaults = {
     demoSeconds: 45,   // au-delà, les suites en cours s'arrêtent là
   },
   coach: 'claude' as 'claude' | 'vibe',   // coach par défaut : premier message sans @, revue automatique
+  autoReview: false,   // le coach commence la revue tout seul quand la partie ouverte est analysée
   claude: {
     bin: 'claude',
     model: 'opus',
